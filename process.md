@@ -118,3 +118,10 @@
 ## Entry 10 — Process Documentation & Global Antigravity Rule Added
 - **Date/Time:** 2026-12-15 22:36 (+01:00)
 - **Decision:** Created this append-only `process.md` capturing the full lifecycle of **ZeroAgent NG** and appended a permanent global Antigravity rule to `C:\Users\HOME\.gemini\config\GEMINI.md` (preserving all existing rules) requiring append-only `process.md` decision tracking across builds.
+
+---
+
+## Entry 11 — Added Root `.gitignore` Before GitHub Push
+- **Date/Time:** 2026-12-15 23:21 (+01:00)
+- **Reason:** Discovered no root `.gitignore` existed in the project root while troubleshooting GitHub push, risking accidental tracking of `backend/.venv/`, `.env` files, and runtime `backend/data/listings.json`.
+- **Action:** Created root `.gitignore` excluding virtual environments, `.env*` secrets (while preserving `.env.example`), `node_modules/`, `.next/`, and runtime uploads while keeping seeded sample assets.
