@@ -1,0 +1,24 @@
+{
+  "name": "ZeroAgent NG — Verified Direct Housing & Land",
+  "short_name": "ZeroAgent NG",
+  "description": "AI-verified direct housing, scrap Rent-to-Fix homes, and land across Cross River, Lagos & Nigeria with zero agent fees.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#065f46",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

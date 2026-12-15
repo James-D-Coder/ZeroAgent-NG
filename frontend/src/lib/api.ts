@@ -1,0 +1,157 @@
+import type {
+  AgreementResponse,
+  BenchmarksPayload,
+  DealType,
+  DraftAnalysisResponse,
+  HealthPayload,
+  Listing,
+  SearchResponse,
+} from "./types";
+
+export const API_BASE =
+  process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || "http://localhost:8000";
+
+const LISTINGS_CACHE_KEY = "zeroagent_cached_listings_v1";
+
+export function assetUrl(path: string): string {
+  if (!path) return "";
+  if (path.startsWith("http://") || path.startsWith("https://") || path.startsWith("data:")) {
+    return path;
+  }
+  return `${API_BASE}${path.startsWith("/") ? "" : "/"}${path}`;
+}
+
+export function formatNaira(amount: number): string {
+  return `₦${Math.round(amount).toLocaleString("en-NG")}`;
+}
+
+export function dealTypeLabel(dealType: DealType): string {
+  switch (dealType) {
+    case "rent":
+      return "Zero-Agent Rent";
+    case "rent_to_fix":
+      return "Scrap / Rent-to-Fix";
+    case "buy_house":
+      return "Direct House Sale";
+    case "buy_land":
+      return "Direct Land Sale";
+  }
+}
+
+export async function fetchHealth(): Promise<HealthPayload | null> {
+  try {
+    const res = await fetch(`${API_BASE}/api/health`, { cache: "no-store" });
+    if (!res.ok) return null;
+    return res.json();
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchBenchmarks(): Promise<BenchmarksPayload> {
+  const res = await fetch(`${API_BASE}/api/benchmarks`, { cache: "no-store" });
+  if (!res.ok) {
+    throw new Error("Failed to load benchmarks");
+  }
+  return res.json();
+}
+
+export async function fetchListings(params?: {
+  include_quarantined?: boolean;
+  state?: string;
+  deal_type?: string;
+  max_price_ngn?: number;
+}): Promise<{ listings: Listing[]; fromOfflineCache: boolean }> {
+  const sp = new URLSearchParams();
+  if (params?.include_quarantined) sp.set("include_quarantined", "true");
+  if (params?.state && params.state !== "All") sp.set("state", params.state);
+  if (params?.deal_type && params.deal_type !== "all") sp.set("deal_type", params.deal_type);
+  if (params?.max_price_ngn) sp.set("max_price_ngn", String(params.max_price_ngn));
+
+  try {
+    const res = await fetch(`${API_BASE}/api/listings?${sp.toString()}`, {
+      cache: "no-store",
+    });
+    if (!res.ok) throw new Error("API error");
+    const data: Listing[] = await res.json();
+    if (typeof window !== "undefined" && !params?.state && !params?.deal_type) {
+      localStorage.setItem(LISTINGS_CACHE_KEY, JSON.stringify(data));
+    }
+    return { listings: data, fromOfflineCache: false };
+  } catch {
+    if (typeof window !== "undefined") {
+      const cached = localStorage.getItem(LISTINGS_CACHE_KEY);
+      if (cached) {
+        return { listings: JSON.parse(cached) as Listing[], fromOfflineCache: true };
+      }
+    }
+    throw new Error("Cannot reach ZeroAgent API and no offline cache is available yet.");
+  }
+}
+
+export async function smartSearchListings(payload: {
+  query: string;
+  state?: string;
+  deal_type?: DealType;
+  max_price_ngn?: number;
+  include_quarantined?: boolean;
+}): Promise<SearchResponse> {
+  const res = await fetch(`${API_BASE}/api/listings/search`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    throw new Error("Smart search failed");
+  }
+  return res.json();
+}
+
+export async function analyzeDraft(payload: {
+  raw_input: string;
+  state?: string;
+  lga?: string;
+  neighborhood?: string;
+  deal_type?: DealType;
+  asking_price_ngn?: number;
+}): Promise<DraftAnalysisResponse> {
+  const res = await fetch(`${API_BASE}/api/listings/analyze-draft`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    throw new Error("Draft analysis failed");
+  }
+  return res.json();
+}
+
+export async function verifyAndPublishListing(formData: FormData): Promise<Listing> {
+  const res = await fetch(`${API_BASE}/api/listings/verify-and-publish`, {
+    method: "POST",
+    body: formData,
+  });
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(errText || "Verification failed");
+  }
+  return res.json();
+}
+
+export async function generateAgreement(payload: {
+  listing_id: string;
+  buyer_or_tenant_name: string;
+  buyer_or_tenant_phone?: string;
+  proposed_repair_offset_ngn?: number;
+  move_in_or_closing_date?: string;
+}): Promise<AgreementResponse> {
+  const res = await fetch(`${API_BASE}/api/agreements/generate`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    throw new Error("Agreement generation failed");
+  }
+  return res.json();
+}

@@ -1,0 +1,120 @@
+# Process & Decision Log — ZeroAgent NG
+
+> **Log Policy (Append-Only):** Do not override or delete historical entries in this file. Every feature, architectural decision, pivot, update, and verification result is recorded chronologically and appended as the project evolves so anyone can trace how decisions were made from start to finish.
+
+---
+
+## Entry 01 — Problem Discovery & Competition Ideation
+- **Date/Time:** 2026-12-15 17:03 (+01:00)
+- **Goal:** Design a competition-winning AI solution buildable within 2 days (48 hours) that delivers tangible value to Nigerians, with strong relevance to **Cross River State**.
+- **Initial Candidates Evaluated:**
+  1. **AgroGuard CRS:** Multimodal cocoa & cassava disease doctor + Pidgin voice advisor.
+  2. **NairaShield:** Fake bank transfer alert detector + Pidgin MSME bookkeeping.
+  3. **VisitCRS AI:** Smart Calabar/Cross River tourism, heritage & Carnival concierge.
+  4. **MamaCare / VillageDoc:** Low-bandwidth rural maternal & symptom triage.
+- **Decision:** Evaluated options against two constraints: 48-hour build feasibility and judge impact.
+
+---
+
+## Entry 02 — Domain Accuracy Audit & Strategic Pivot Away from Agriculture
+- **Date/Time:** 2026-12-15 17:10 (+01:00)
+- **Question Raised:** What assurance (%) exists that an agricultural vision backend would be accurate enough if the builder is not an agronomist?
+- **Engineering Assessment:**
+  - Software/API robustness in 48 hours: ~90%–95%.
+  - Raw general-purpose Vision-Language Model accuracy on messy farm photos: ~60%–75% (higher on textbook cases, lower on early-stage/nutrient look-alikes), with risk of hallucinated pesticide dosages.
+  - Even with RAG over IITA/CRIN manuals and confidence gating (~80%–88% on narrow crops), defending agronomic edge cases to domain-expert judges carries credibility risk for a non-agronomist.
+- **Decision:** Keep the domain aligned with lived Nigerian expertise so 100% of AI logic and outputs can be verified directly by the builder.
+
+---
+
+## Entry 03 — Domain Pivot to Zero-Agent Accommodation, Distress/Scrap Houses & Land
+- **Date/Time:** 2026-12-15 17:11 (+01:00)
+- **New Direction:** Direct housing and land marketplace across the state—covering cheap rentals, distress/scrap houses, and land—uploaded directly by landlords without middleman agents.
+- **Critical Hackathon Filter Applied:**
+  - *Risk Identified:* A simple "landlord uploads house without agents" website is a CRUD classifieds app (like Jiji), **not** an AI competition winner.
+  - *Decision:* Make AI the **trust, verification, pricing, and fraud-prevention engine** that replaces what traditional agents and surveyors charge 15%–25% fees for:
+    1. **Snap & Voice Listing Intake (Pidgin + English)** for non-technical landlords.
+    2. **2-Tier AI Trust & Fraud Shield** (Photo authenticity + wall-warning scan + Document OCR cross-check + LGA price anomaly check).
+    3. **Scrap-to-Value / Rent-to-Fix Estimator** (repair checklist + rent-offset calculation for cheap/fixer-upper houses).
+    4. **Direct Agreement & Due-Diligence Checklist Generator** (Plain English + Pidgin summary).
+
+---
+
+## Entry 04 — Stack Selection & API Architecture
+- **Date/Time:** 2026-12-15 17:18 (+01:00)
+- **Tech Stack Decision:** **Next.js (Frontend)** + **FastAPI (Backend)** + **Google Gemini API (`google-genai`)**.
+- **Environment Verified:** Node.js `v26.7.0`, npm `11.19.0`, Python `3.14.2` present on workstation.
+- **Security & Reliability Decision:**
+  - Store `GEMINI_API_KEY` exclusively on the FastAPI backend via `.env` (never exposed in Next.js client code; `.env.example` committed as template).
+  - Build a deterministic Nigerian NLP/rule **smart fallback** inside `ai_engine.py` so every feature functions reliably during live demos even if API quota/connectivity fluctuates.
+
+---
+
+## Entry 05 — Property Verification Criteria & Honest 2-Tier Trust Model
+- **Date/Time:** 2026-12-15 17:22 (+01:00)
+- **Question Raised:** What proves a house or land listing in Nigeria / Cross River State is genuinely verified?
+- **Verification Pillars Mapped:**
+  1. **Title & Legal Proof:** Certificate of Occupancy (C of O), Registered Deed of Assignment / Governor's Consent, Registered Survey Plan (with beacon numbers/coordinates), Building Plan Approval, Community/Family Excision + Receipt, Letters of Administration/Probate (inherited property), PHED/IKEDC utility bills.
+  2. **Seller Identity & Ownership Chain:** NIN/Government ID matching the owner name on the Deed/C of O/Utility Bill.
+  3. **Physical & Anti-Scam Signals:** Authentic unwatermarked photos, no painted *"THIS HOUSE IS NOT FOR SALE / IN DISPUTE"* or demolition `"X"` wall marks, and realistic pricing vs. neighborhood benchmarks.
+  4. **Registry Charting:** State Ministry of Lands / CRISLA Survey Plan charting (human/registry step).
+- **Decision (Honesty Guardrail):** Because no public Cross River/Lagos land registry API exists for a 48-hour build, implement an explicit **2-Tier Verification Model**:
+  - **Tier 1 (`AI Pre-Screened`):** Instant automated Gemini/rule audit of document name/address consistency, photo authenticity/dispute marks, and price/flood anomalies (`0–100` Trust Score).
+  - **Tier 2 (`Registry & Physically Verified`):** Reserved for properties with charted Survey Plans / C of O verified against acquisition/dispute records, plus explicit `High Scam Risk — Quarantined` blocking for red-flag bait listings.
+
+---
+
+## Entry 06 — Geographic Expansion (Cross River + Lagos + Nigeria) & Supply Economics
+- **Date/Time:** 2026-12-15 20:29 (+01:00)
+- **Scope Update:** Expanded from Cross River-only to **Nigeria-wide**, anchored by **Cross River** (Calabar South, Calabar Municipal, Akpabuyo, Odukpani, Ikom) and **Lagos** (Ikorodu, Epe, Alimosho, Yaba/Surulere, Ajah/Sangotedo) plus extensible national benchmarks (FCT Abuja, Rivers).
+- **Supply & Affordability Decisions (How to get landlords & lower prices without charity):**
+  1. **Eliminate the 15%–25% Agent/Legal/Inspection Tax:** Cuts total tenant/buyer upfront move-in cost immediately without reducing landlord take-home rent.
+  2. **Vacancy-Loss Coaching:** AI compares months of empty vacancy at inflated prices against faster cash liquidity at fair/distress pricing.
+  3. **Rent-to-Fix Model for Scrap/Uncompleted Homes:** AI estimates repair cost from photos/disclosures and drafts a receipt-backed rent-offset clause.
+  4. **Flat-Bounty Verification Scouts:** Replace commission agents with local youth/NYSC scouts earning a small flat upload bounty strictly to capture live photos and owner IDs.
+
+---
+
+## Entry 07 — PWA Architecture Decision & Full-Stack Implementation
+- **Date/Time:** 2026-12-15 20:49 – 21:20 (+01:00)
+- **Platform Update:** User specified building as a **Progressive Web App (PWA)** for mobile-first installability and low-bandwidth Nigerian 2G/3G resilience.
+- **Implemented Modules:**
+  - **Backend (`backend/`):**
+    - `app/models.py`: Pydantic v2 schemas for listings, verification audits, draft analysis, smart search, and agreement generation.
+    - `app/data/nigeria_benchmarks.py`: Localized LGA rent/land price ranges, typical agent/legal cuts, flood risk levels, and accepted document types.
+    - `app/data/seed_listings.py`: 6 seeded demo scenarios (including Calabar Rent-to-Fix, Akpabuyo/Epe cheap land, Ikorodu/Marian direct flats, and 1 quarantined Ajah scam trap) + local SVG property cards in `uploads/samples/`.
+    - `app/services/ai_engine.py`: Gemini `google-genai` multimodal client + deterministic smart fallback + auditable trust score calculator.
+    - `app/storage.py`: Thread-safe JSON listing persistence (`data/listings.json`) + uploaded photo storage.
+    - `app/main.py`: FastAPI REST endpoints (`/api/health`, `/api/benchmarks`, `/api/listings`, `/api/listings/analyze-draft`, `/api/listings/search`, `/api/listings/verify-and-publish`, `/api/agreements/generate`).
+  - **Frontend PWA (`frontend/`):**
+    - `public/manifest.webmanifest`, `public/sw.js` (network-first API caching + app-shell caching), Pillow-generated `public/icons/icon-192.png` & `icon-512.png`, `src/components/PwaRegister.tsx` (install prompt + offline banner).
+    - `src/app/page.tsx`: Marketplace explorer, Pidgin/English AI search, state/deal filters, quarantined scam toggle, and `ListingDetailModal.tsx` (trust audit breakdown, scrap repair card, direct agreement generator).
+    - `src/app/list-property/page.tsx`: Landlord Snap & Voice (Web Speech API) intake, 3 one-click competition demo presets, photo/document upload, and live verification publishing.
+    - `src/app/impact/page.tsx`: Cross River & Lagos affordability benchmark explorer and 4-pillar supply/scout model.
+
+---
+
+## Entry 08 — Brand Name Update: VeriShelter NG → ZeroAgent NG
+- **Date/Time:** 2026-12-15 21:44 (+01:00)
+- **Decision:** Renamed the product from **VeriShelter NG** to **ZeroAgent NG** per user feedback so the core value proposition (*zero middleman agents*) is immediately obvious on first glance.
+- **Updates Applied:** Rebranded FastAPI service metadata, seeded SVG badges/scam text, AI engine system prompts, PWA `manifest.webmanifest`, service worker cache names, `Navbar`, `PwaRegister`, `ListingDetailModal`, `layout.tsx` metadata, and `README.md`.
+
+---
+
+## Entry 09 — Verification, Dependency Recovery & Final Build Checks
+- **Date/Time:** 2026-12-15 21:47 – 22:20 (+01:00)
+- **Issues Encountered & Resolved:**
+  - An earlier cancelled `create-next-app` installation left truncated/corrupted `caniuse-lite` and `@next/swc-win32-x64-msvc` packages inside `frontend/node_modules/`.
+  - Cleaned npm cache, reinstalled `caniuse-lite` and `@next/swc-win32-x64-msvc@16.5.2`, and verified clean compilation.
+- **Verified Outcomes:**
+  - **Backend Unit Tests (`backend/tests/test_engine.py`):** 4/4 tests passed (`test_seed_listings_present`, `test_draft_analysis_pidgin_scrap`, `test_scam_quarantine_on_mismatch_and_upfront_fee`, `test_smart_search_and_agreement`).
+  - **Frontend TypeScript (`tsc --noEmit`):** Exited `0` with zero type errors.
+  - **Frontend Production Build (`npm run build`):** Exited `0` (`/`, `/impact`, `/list-property` compiled and prerendered cleanly).
+  - **Live End-to-End HTTP Check:** Verified FastAPI (`:8000`) `/api/health`, `/api/listings`, `/api/benchmarks` and Next.js (`:3000`) `/`, `/manifest.webmanifest`, `/sw.js` all returned `HTTP 200`.
+  - Added `start_dev.ps1` and `README.md` for one-step local launch.
+
+---
+
+## Entry 10 — Process Documentation & Global Antigravity Rule Added
+- **Date/Time:** 2026-12-15 22:36 (+01:00)
+- **Decision:** Created this append-only `process.md` capturing the full lifecycle of **ZeroAgent NG** and appended a permanent global Antigravity rule to `C:\Users\HOME\.gemini\config\GEMINI.md` (preserving all existing rules) requiring append-only `process.md` decision tracking across builds.
