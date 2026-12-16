@@ -110,8 +110,13 @@ class Listing(BaseModel):
     is_distress_or_scrap: bool = False
     amenities: list[str] = Field(default_factory=list)
     image_urls: list[str] = Field(default_factory=list)
+    status: Literal["available", "rented_or_sold"] = "available"
     created_at: str
     verification: VerificationReport
+
+
+class ListingStatusUpdate(BaseModel):
+    status: Literal["available", "rented_or_sold"]
 
 
 class DraftAnalysisRequest(BaseModel):

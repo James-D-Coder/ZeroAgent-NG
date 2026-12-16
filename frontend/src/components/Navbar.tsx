@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { BarChart3, Download, Home, Plus, ShieldCheck } from "lucide-react";
+import { BarChart3, Building2, Download, Home, ShieldCheck } from "lucide-react";
 import { fetchHealth } from "@/lib/api";
 import type { DealType, HealthPayload } from "@/lib/types";
 
@@ -19,7 +19,13 @@ export function Navbar() {
   const pathname = usePathname();
   const router = useRouter();
   const [health, setHealth] = useState<HealthPayload | null>(null);
-  const [activeDeal, setActiveDeal] = useState<"all" | DealType>("all");
+  const [activeDeal, setActiveDeal] = useState<"all" | DealType>(() => {
+    if (typeof window !== "undefined") {
+      const d = new URLSearchParams(window.location.search).get("deal") as DealType | null;
+      if (d) return d;
+    }
+    return "all";
+  });
   const [canInstall, setCanInstall] = useState(false);
 
   useEffect(() => {
@@ -30,7 +36,6 @@ export function Navbar() {
       const d = params.get("deal") as DealType | null;
       setActiveDeal(d || "all");
     };
-    syncFromUrl();
 
     const onDealSync = (e: Event) => {
       const detail = (e as CustomEvent<"all" | DealType>).detail;
@@ -62,6 +67,8 @@ export function Navbar() {
     }
   };
 
+  const isLandlordRoute = pathname === "/landlord" || pathname === "/list-property";
+
   return (
     <>
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
@@ -80,7 +87,7 @@ export function Navbar() {
             </span>
           </Link>
 
-          {/* Professional Real-Estate Taxonomy Navigation */}
+          {/* Buyer / Tenant Real-Estate Taxonomy */}
           <nav className="hidden lg:flex items-center gap-1" aria-label="Primary">
             {CATEGORY_LINKS.map((item) => {
               const isCurrent = pathname === "/" && activeDeal === item.deal;
@@ -112,7 +119,7 @@ export function Navbar() {
             </Link>
           </nav>
 
-          {/* Right Utilities */}
+          {/* Right Utilities & Dedicated Landlord Portal */}
           <div className="flex items-center gap-2.5">
             <span
               className="hidden sm:inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 px-2"
@@ -146,15 +153,15 @@ export function Navbar() {
             )}
 
             <Link
-              href="/list-property"
+              href="/landlord"
               className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs sm:text-sm font-semibold transition ${
-                pathname === "/list-property"
+                isLandlordRoute
                   ? "bg-slate-900 text-white"
                   : "bg-[#0b4f3a] hover:bg-[#083d2d] text-white"
               }`}
             >
-              <Plus className="w-4 h-4" />
-              <span>List Property</span>
+              <Building2 className="w-4 h-4" />
+              <span>Landlord Portal</span>
             </Link>
           </div>
         </div>
@@ -170,16 +177,16 @@ export function Navbar() {
           }`}
         >
           <Home className="w-5 h-5" />
-          Browse
+          Buyers
         </Link>
         <Link
-          href="/list-property"
+          href="/landlord"
           className={`flex flex-col items-center gap-0.5 px-3 py-1 text-[11px] font-semibold ${
-            pathname === "/list-property" ? "text-[#0b4f3a]" : "text-slate-500"
+            isLandlordRoute ? "text-[#0b4f3a]" : "text-slate-500"
           }`}
         >
-          <Plus className="w-5 h-5" />
-          List Direct
+          <Building2 className="w-5 h-5" />
+          Landlord
         </Link>
         <Link
           href="/impact"
@@ -188,7 +195,7 @@ export function Navbar() {
           }`}
         >
           <BarChart3 className="w-5 h-5" />
-          Market Index
+          Index
         </Link>
       </nav>
     </>

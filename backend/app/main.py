@@ -22,6 +22,7 @@ from app.models import (
     DraftAnalysisRequest,
     DraftAnalysisResponse,
     Listing,
+    ListingStatusUpdate,
     SearchRequest,
     SearchResponse,
 )
@@ -95,11 +96,15 @@ def get_benchmarks() -> dict:
 @app.get("/api/listings", response_model=list[Listing])
 def list_listings(
     include_quarantined: bool = False,
+    include_unavailable: bool = False,
     state: Optional[str] = None,
     deal_type: Optional[DealType] = None,
     max_price_ngn: Optional[int] = None,
 ) -> list[Listing]:
-    items = store.list_all(include_quarantined=include_quarantined)
+    items = store.list_all(
+        include_quarantined=include_quarantined,
+        include_unavailable=include_unavailable,
+    )
     if state and state.lower() != "all":
         items = [x for x in items if state.lower() in x.state.lower()]
     if deal_type:
@@ -115,6 +120,22 @@ def get_listing(listing_id: str) -> Listing:
     if not item:
         raise HTTPException(status_code=404, detail="Listing not found")
     return item
+
+
+@app.patch("/api/listings/{listing_id}/status", response_model=Listing)
+def update_listing_status(listing_id: str, payload: ListingStatusUpdate) -> Listing:
+    updated = store.update_status(listing_id, payload.status)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Listing not found")
+    return updated
+
+
+@app.delete("/api/listings/{listing_id}")
+def delete_listing(listing_id: str) -> dict:
+    removed = store.delete_listing(listing_id)
+    if not removed:
+        raise HTTPException(status_code=404, detail="Listing not found")
+    return {"deleted": True, "id": listing_id}
 
 
 @app.post("/api/listings/analyze-draft", response_model=DraftAnalysisResponse)

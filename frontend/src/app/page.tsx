@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ChevronDown, Search, ShieldCheck, SlidersHorizontal, X } from "lucide-react";
 import { ListingCard } from "@/components/ListingCard";
@@ -22,22 +22,28 @@ export default function HomePage() {
 
   const [query, setQuery] = useState("");
   const [stateFilter, setStateFilter] = useState("All");
-  const [dealFilter, setDealFilter] = useState<"all" | DealType>("all");
+  const [dealFilter, setDealFilter] = useState<"all" | DealType>(() => {
+    if (typeof window !== "undefined") {
+      const d = new URLSearchParams(window.location.search).get("deal") as DealType | null;
+      if (d) return d;
+    }
+    return "all";
+  });
   const [showQuarantined, setShowQuarantined] = useState(false);
   const [language, setLanguage] = useState<"en" | "pidgin">("en");
   const [howItWorksOpen, setHowItWorksOpen] = useState(false);
 
   const [aiIntent, setAiIntent] = useState("");
   const [selectedListing, setSelectedListing] = useState<Listing | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
 
-  // Sync deal category from URL & Navbar clicks
+  // Listen to Navbar deal navigation & browser history
   useEffect(() => {
     const syncDealFromUrl = () => {
       const params = new URLSearchParams(window.location.search);
       const d = params.get("deal") as DealType | null;
       setDealFilter(d || "all");
     };
-    syncDealFromUrl();
 
     const onDealChange = (e: Event) => {
       const detail = (e as CustomEvent<"all" | DealType>).detail;
@@ -52,33 +58,40 @@ export default function HomePage() {
     };
   }, []);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const { listings: items, fromOfflineCache } = await fetchListings({
-        include_quarantined: showQuarantined,
-        state: stateFilter,
-        deal_type: dealFilter,
-      });
-      setListings(items);
-      setOfflineCacheNotice(fromOfflineCache);
-      setAiIntent("");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load listings");
-    } finally {
-      setLoading(false);
-    }
-  }, [showQuarantined, stateFilter, dealFilter]);
-
+  // Async fetch inside effect (all setState calls happen inside awaited continuations)
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    let active = true;
+    fetchListings({
+      include_quarantined: showQuarantined,
+      include_unavailable: false,
+      state: stateFilter,
+      deal_type: dealFilter,
+    })
+      .then(({ listings: items, fromOfflineCache }) => {
+        if (!active) return;
+        setListings(items);
+        setOfflineCacheNotice(fromOfflineCache);
+        setAiIntent("");
+        setError("");
+      })
+      .catch((err) => {
+        if (!active) return;
+        setError(err instanceof Error ? err.message : "Failed to load listings");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [showQuarantined, stateFilter, dealFilter, reloadNonce]);
 
   const handleSmartSearch = async (customQuery?: string) => {
     const q = (customQuery ?? query).trim();
     if (!q) {
-      loadData();
+      setLoading(true);
+      setReloadNonce((n) => n + 1);
       return;
     }
     setLoading(true);
@@ -101,7 +114,7 @@ export default function HomePage() {
 
   return (
     <div className="min-h-screen bg-[#f8fafc]">
-      {/* Calm Search Header (Option A) */}
+      {/* Calm Buyer & Tenant Search Header */}
       <section className="bg-white border-b border-slate-200">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 py-7 space-y-4">
           <div className="max-w-2xl space-y-1">
@@ -109,11 +122,11 @@ export default function HomePage() {
               Verified homes and land, direct from owners.
             </h1>
             <p className="text-sm text-slate-500">
-              Zero agent fees across Cross River, Lagos &amp; Nigeria.
+              Browse available properties with zero agent fees across Cross River, Lagos &amp; Nigeria.
             </p>
           </div>
 
-          {/* Unified Airbnb-style Search Bar */}
+          {/* Unified Search Bar */}
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -135,7 +148,8 @@ export default function HomePage() {
                   type="button"
                   onClick={() => {
                     setQuery("");
-                    loadData();
+                    setLoading(true);
+                    setReloadNonce((n) => n + 1);
                   }}
                   className="p-1.5 text-slate-400 hover:text-slate-600 cursor-pointer"
                   aria-label="Clear search"
@@ -149,7 +163,10 @@ export default function HomePage() {
 
             <select
               value={stateFilter}
-              onChange={(e) => setStateFilter(e.target.value)}
+              onChange={(e) => {
+                setLoading(true);
+                setStateFilter(e.target.value);
+              }}
               aria-label="Select State"
               className="bg-transparent px-3 py-2.5 text-sm font-medium text-slate-700 focus:outline-none cursor-pointer border-t sm:border-t-0 border-slate-100"
             >
@@ -236,7 +253,10 @@ export default function HomePage() {
             <button
               key={opt.value}
               type="button"
-              onClick={() => setDealFilter(opt.value as "all" | DealType)}
+              onClick={() => {
+                setLoading(true);
+                setDealFilter(opt.value as "all" | DealType);
+              }}
               className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
                 dealFilter === opt.value
                   ? "bg-slate-900 text-white"
@@ -252,14 +272,11 @@ export default function HomePage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="text-sm text-slate-600">
             <span className="font-semibold text-slate-900">{listings.length}</span>{" "}
-            {dealFilter === "all" ? "verified properties" : "matching properties"}
-            {aiIntent && (
-              <span className="ml-2 text-xs text-slate-500">— {aiIntent}</span>
-            )}
+            {dealFilter === "all" ? "available properties" : "matching available properties"}
+            {aiIntent && <span className="ml-2 text-xs text-slate-500">— {aiIntent}</span>}
           </div>
 
           <div className="flex items-center gap-3">
-            {/* Segmented English / Pidgin Switch */}
             <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs font-medium">
               <button
                 type="button"
@@ -287,7 +304,10 @@ export default function HomePage() {
               <input
                 type="checkbox"
                 checked={showQuarantined}
-                onChange={(e) => setShowQuarantined(e.target.checked)}
+                onChange={(e) => {
+                  setLoading(true);
+                  setShowQuarantined(e.target.checked);
+                }}
                 className="rounded border-slate-300 text-red-700 focus:ring-red-600"
               />
               <span>Blocked scams</span>
@@ -323,7 +343,10 @@ export default function HomePage() {
             <p className="text-sm font-semibold text-slate-900">{error}</p>
             <button
               type="button"
-              onClick={loadData}
+              onClick={() => {
+                setLoading(true);
+                setReloadNonce((n) => n + 1);
+              }}
               className="rounded-lg bg-[#0b4f3a] px-4 py-2 text-xs font-semibold text-white cursor-pointer"
             >
               Retry Connection
@@ -333,7 +356,7 @@ export default function HomePage() {
           <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center space-y-3">
             <SlidersHorizontal className="w-7 h-7 text-slate-400 mx-auto" />
             <p className="text-sm font-medium text-slate-700">
-              No verified listings match those filters right now.
+              No available listings match those filters right now.
             </p>
             <div className="flex justify-center gap-2.5">
               <button
@@ -350,10 +373,10 @@ export default function HomePage() {
                 Reset Filters
               </button>
               <Link
-                href="/list-property"
+                href="/landlord"
                 className="rounded-lg bg-[#0b4f3a] px-4 py-2 text-xs font-semibold text-white"
               >
-                List a Property
+                Landlord Portal
               </Link>
             </div>
           </div>

@@ -95,6 +95,7 @@ export interface Listing {
   is_distress_or_scrap: boolean;
   amenities: string[];
   image_urls: string[];
+  status?: "available" | "rented_or_sold";
   created_at: string;
   verification: VerificationReport;
 }

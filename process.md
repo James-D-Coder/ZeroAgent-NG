@@ -145,3 +145,15 @@
   - **Minimalist Home Explorer & Airy Cards (`page.tsx`, `ListingCard.tsx`, `TrustBadge.tsx`):** Replaced the dark hero billboard and 4 stat cards on `/` with a light search header, unified Airbnb-style search pill, collapsible *"How verification works"* explainer, `English | Pidgin` toggle, and 4-line cards with a single glass Trust pill.
   - **Progressive Disclosure Modals & Wizard (`ListingDetailModal.tsx`, `list-property/page.tsx`, `impact/page.tsx`):** Split the detail modal into 3 tabs (`Overview`, `Trust Audit`, `Direct Agreement`) with collapsible audit accordions; converted Landlord Upload into a calm 3-step wizard with collapsible sample presets; moved full metrics and supply accordions cleanly into `Market Index` (`/impact`).
   - *(Note: Build/runtime testing deferred per user instruction to proceed step-by-step.)*
+
+---
+
+## Entry 14 — Fixed Vercel ESLint Build Blockers, Bumped PWA Cache, & Separated Landlord Portal
+- **Date/Time:** 2026-12-16 02:14 (+01:00)
+- **Root Cause Diagnosed:** Live Vercel site continued showing the pre-overhaul UI because `npm run lint` failed on React 19 `react-hooks/set-state-in-effect` rules in `src/app/page.tsx` and `src/components/PwaRegister.tsx`, blocking Vercel's deployment of commit `a05c417`.
+- **Fixes Applied:**
+  - Refactored `PwaRegister.tsx`, `Navbar.tsx`, and `page.tsx` to avoid synchronous `setState` calls inside `useEffect`, clearing all ESLint errors.
+  - Bumped PWA service worker caches in `frontend/public/sw.js` (`zeroagent-shell-v2`, `zeroagent-api-v2`) so browsers automatically purge stale `v1` UI shells.
+- **Role Separation Feature Added:**
+  - **Backend (`models.py`, `storage.py`, `main.py`):** Added `status` (`"available"` | `"rented_or_sold"`), `PATCH /api/listings/{id}/status`, and `DELETE /api/listings/{id}`; default buyer queries filter out unavailable and quarantined properties.
+  - **Frontend (`landlord/page.tsx`, `list-property/page.tsx`, `Navbar.tsx`):** Built dedicated **Landlord Portal** (`/landlord`, with `/list-property` alias) featuring `Upload Property` (3-step wizard) and `Manage Properties` (toggle Rented/Sold vs. Available, or delete with confirmation), while `/` serves strictly available listings to buyers and tenants.

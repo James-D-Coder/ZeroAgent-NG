@@ -58,12 +58,14 @@ export async function fetchBenchmarks(): Promise<BenchmarksPayload> {
 
 export async function fetchListings(params?: {
   include_quarantined?: boolean;
+  include_unavailable?: boolean;
   state?: string;
   deal_type?: string;
   max_price_ngn?: number;
 }): Promise<{ listings: Listing[]; fromOfflineCache: boolean }> {
   const sp = new URLSearchParams();
   if (params?.include_quarantined) sp.set("include_quarantined", "true");
+  if (params?.include_unavailable) sp.set("include_unavailable", "true");
   if (params?.state && params.state !== "All") sp.set("state", params.state);
   if (params?.deal_type && params.deal_type !== "all") sp.set("deal_type", params.deal_type);
   if (params?.max_price_ngn) sp.set("max_price_ngn", String(params.max_price_ngn));
@@ -154,4 +156,28 @@ export async function generateAgreement(payload: {
     throw new Error("Agreement generation failed");
   }
   return res.json();
+}
+
+export async function updateListingStatus(
+  listingId: string,
+  status: "available" | "rented_or_sold"
+): Promise<Listing> {
+  const res = await fetch(`${API_BASE}/api/listings/${listingId}/status`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ status }),
+  });
+  if (!res.ok) {
+    throw new Error("Could not update property status");
+  }
+  return res.json();
+}
+
+export async function deleteListing(listingId: string): Promise<void> {
+  const res = await fetch(`${API_BASE}/api/listings/${listingId}`, {
+    method: "DELETE",
+  });
+  if (!res.ok) {
+    throw new Error("Could not delete property");
+  }
 }

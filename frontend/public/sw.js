@@ -1,8 +1,9 @@
-const SHELL_CACHE = "zeroagent-shell-v1";
-const API_CACHE = "zeroagent-api-v1";
+const SHELL_CACHE = "zeroagent-shell-v2";
+const API_CACHE = "zeroagent-api-v2";
 
 const SHELL_ASSETS = [
   "/",
+  "/landlord",
   "/list-property",
   "/impact",
   "/manifest.webmanifest",
@@ -36,7 +37,6 @@ self.addEventListener("fetch", (event) => {
 
   const url = new URL(request.url);
 
-  // Network-first with cache fallback for backend API GET requests (for low-bandwidth 2G/3G resilience)
   if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/uploads/")) {
     event.respondWith(
       fetch(request)
@@ -52,7 +52,6 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // App shell & navigation: network-first, fallback to cache
   if (request.mode === "navigate") {
     event.respondWith(
       fetch(request)
@@ -66,8 +65,15 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Static assets: cache-first
   event.respondWith(
-    caches.match(request).then((cached) => cached || fetch(request))
+    fetch(request)
+      .then((response) => {
+        if (response.ok && url.origin === self.location.origin) {
+          const clone = response.clone();
+          caches.open(SHELL_CACHE).then((cache) => cache.put(request, clone));
+        }
+        return response;
+      })
+      .catch(() => caches.match(request))
   );
 });
