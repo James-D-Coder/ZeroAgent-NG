@@ -111,10 +111,87 @@ export interface Listing {
   amenities: string[];
   image_urls: string[];
   video_url?: string | null;
+  owner_id?: string | null;
+  challenge_code?: string | null;
+  bank_name?: string | null;
+  bank_account_holder?: string | null;
+  bank_account_last4?: string | null;
+  fraud_report_count?: number;
   status?: "available" | "rented_or_sold";
+  closed_at?: string | null;
   visibility?: "public" | "landlord_only";
   created_at: string;
   verification: VerificationReport;
+}
+
+export interface SellerProfile {
+  id: string;
+  full_name: string;
+  email: string;
+  phone: string;
+  created_at: string;
+  account_status?: "active" | "suspended_review" | "banned_fraud";
+  banned_reason?: string | null;
+  banned_at?: string | null;
+  bank_name?: string | null;
+  bank_account_holder?: string | null;
+  bank_account_last4?: string | null;
+  has_kyc_anchor?: boolean;
+}
+
+export interface AuthResponse {
+  access_token: string;
+  token_type: "bearer";
+  seller: SellerProfile;
+}
+
+export interface BuyerProfile {
+  id: string;
+  full_name: string;
+  email: string;
+  avatar_url?: string | null;
+  email_verified: boolean;
+  created_at: string;
+}
+
+export interface BuyerAuthResponse {
+  access_token: string;
+  token_type: "bearer";
+  buyer: BuyerProfile;
+}
+
+export type FraudReasonCode =
+  | "UPFRONT_INSPECTION_FEE"
+  | "WRONG_PROPERTY_IMPERSONATION"
+  | "BANK_NAME_MISMATCH"
+  | "STOLEN_PHOTOS"
+  | "OTHER_SCAM";
+
+export interface FraudReportRecord {
+  id: string;
+  listing_id: string;
+  seller_id: string;
+  listing_title: string;
+  reason_code: FraudReasonCode;
+  details: string;
+  reporter_name: string;
+  reporter_email: string;
+  created_at: string;
+}
+
+export interface AdminFraudQueuePayload {
+  reports: FraudReportRecord[];
+  flagged_listings: Listing[];
+  sellers: Record<string, SellerProfile>;
+  blacklist_count: number;
+  blacklist_entries: Array<{
+    id: string;
+    kind: string;
+    value_hash: string;
+    seller_id?: string | null;
+    reason: string;
+    created_at: string;
+  }>;
 }
 
 export interface DraftAnalysisResponse {

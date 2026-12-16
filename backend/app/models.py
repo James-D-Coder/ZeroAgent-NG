@@ -127,10 +127,113 @@ class Listing(BaseModel):
     image_urls: list[str] = Field(default_factory=list)
     video_url: Optional[str] = None
     photo_hashes: list[str] = Field(default_factory=list)
+    owner_id: Optional[str] = None
+    challenge_code: Optional[str] = None
+    bank_name: Optional[str] = None
+    bank_account_holder: Optional[str] = None
+    bank_account_last4: Optional[str] = None
+    bank_account_hash: Optional[str] = None
+    id_number_hash: Optional[str] = None
+    fraud_report_count: int = 0
     status: Literal["available", "rented_or_sold"] = "available"
+    closed_at: Optional[str] = None
     visibility: Literal["public", "landlord_only"] = "public"
     created_at: str
     verification: VerificationReport
+
+
+class SellerProfile(BaseModel):
+    id: str
+    full_name: str
+    email: str
+    phone: str
+    created_at: str
+    account_status: Literal["active", "suspended_review", "banned_fraud"] = "active"
+    banned_reason: Optional[str] = None
+    banned_at: Optional[str] = None
+    bank_name: Optional[str] = None
+    bank_account_holder: Optional[str] = None
+    bank_account_last4: Optional[str] = None
+    has_kyc_anchor: bool = False
+
+
+class SellerRecord(SellerProfile):
+    password_hash: str
+    bank_account_hash: Optional[str] = None
+    id_number_hash: Optional[str] = None
+
+
+class BuyerProfile(BaseModel):
+    id: str
+    full_name: str
+    email: str
+    avatar_url: Optional[str] = None
+    email_verified: bool = True
+    created_at: str
+
+
+class GoogleAuthRequest(BaseModel):
+    credential: str = Field(..., min_length=20)
+
+
+class BuyerAuthResponse(BaseModel):
+    access_token: str
+    token_type: Literal["bearer"] = "bearer"
+    buyer: BuyerProfile
+
+
+class SellerRegisterRequest(BaseModel):
+    full_name: str = Field(..., min_length=2, max_length=80)
+    email: str = Field(..., min_length=5, max_length=120)
+    phone: str = Field(..., min_length=7, max_length=30)
+    password: str = Field(..., min_length=6, max_length=128)
+
+
+class SellerLoginRequest(BaseModel):
+    email: str = Field(..., min_length=4, max_length=120)
+    password: str = Field(..., min_length=4, max_length=128)
+
+
+class AuthResponse(BaseModel):
+    access_token: str
+    token_type: Literal["bearer"] = "bearer"
+    seller: SellerProfile
+
+
+class BlacklistEntry(BaseModel):
+    id: str
+    kind: Literal["email", "phone", "id_number", "bank_account", "photo_hash"]
+    value_hash: str
+    seller_id: Optional[str] = None
+    reason: str
+    created_at: str
+
+
+class FraudReportRequest(BaseModel):
+    listing_id: str
+    reason_code: Literal[
+        "UPFRONT_INSPECTION_FEE",
+        "WRONG_PROPERTY_IMPERSONATION",
+        "BANK_NAME_MISMATCH",
+        "STOLEN_PHOTOS",
+        "OTHER_SCAM",
+    ]
+    details: str = Field(..., min_length=8, max_length=600)
+    reporter_name: str = ""
+    reporter_email: str = ""
+
+
+class FraudReportRecord(FraudReportRequest):
+    id: str
+    seller_id: str
+    listing_title: str
+    reporter_fingerprint: str
+    created_at: str
+
+
+class AdminBanRequest(BaseModel):
+    reason: str = Field(..., min_length=5, max_length=300)
+    listing_id: Optional[str] = None
 
 
 class ListingStatusUpdate(BaseModel):

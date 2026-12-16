@@ -218,3 +218,55 @@
 - **Date/Time:** 2026-12-16 04:01 (+01:00)
 - **Reason:** Supabase replaced legacy `service_role` JWTs with `sb_secret_...` keys in the primary API Keys view; PostgREST rejects non-JWT `sb_secret_...` tokens if passed inside `Authorization: Bearer`.
 - **Fix Applied:** Updated `_SupabaseClient` in `backend/app/storage.py` to omit `Authorization: Bearer` for `sb_secret_...` keys (sending `apikey` only) while preserving `Authorization: Bearer` for legacy `eyJ...` `service_role` JWTs.
+
+---
+
+## Entry 21 — Multi-Seller Accounts, Ownership Isolation & Portfolio Sales Tracking
+- **Date/Time:** 2026-12-16 10:29 (+01:00)
+- **Plan Approved:** `seller_auth_plan.md` (Option A: FastAPI signed-token seller authentication backed by Supabase `sellers` table + local JSON fallback).
+- **Architectural Decisions:**
+  - Kept the Buyer Marketplace (`/`), search, benchmarks, and Direct Memorandum downloads completely frictionless (zero buyer login required) while gating the Landlord Portal (`/landlord`) behind per-seller authentication.
+  - Built stdlib `pbkdf2_hmac` password hashing + HMAC-SHA256 Bearer tokens (`backend/app/services/auth.py`) with zero third-party crypto dependency risk on Python 3.14.
+  - Added `public.sellers` table to `supabase_schema.sql` with automatic JSON fallback (`sellers.json`) and pre-seeded demo portfolio owner (`demo-seller-001` / `demo.seller@zeroagent.ng`) owning the 7 initial Calabar & Lagos properties.
+  - Scoped `GET /api/landlord/listings` by `current_seller.id` and enforced `_assert_listing_owner` (`HTTP 403`) across upload, `reverify`, `status`, and `delete` endpoints; added `closed_at` timestamp tracking when marking deals `rented_or_sold`.
+- **Frontend Updates:**
+  - `frontend/src/lib/types.ts` & `frontend/src/lib/api.ts`: Added `SellerProfile`, `AuthResponse`, `owner_id`, `closed_at`, session token storage (`zeroagent_seller_token_v1`), `registerSeller`, `loginSeller`, `fetchCurrentSeller`, `fetchMyLandlordListings`, Bearer auth headers, and automatic `401` session clearing.
+  - `frontend/src/app/landlord/page.tsx`: Added Sign In / Create Seller Account gate + 1-click Demo Seller launch, Seller Welcome Header + Policy Standing indicator + Sign Out, 4 portfolio KPIs (`Live Public`, `AI Policy Holds`, `Closed (Rented / Sold)`, `Portfolio Value`), `All` / `Live` / `Holds` / `Closed` filter pills, `closed_at` display on closed deals, and automatic pre-fill of landlord name/phone from the logged-in seller profile.
+- **Verification Outcomes:**
+  - `python -m unittest discover -s tests -v`: 8/8 tests passed (`OK`), including `test_seller_auth_isolation_and_sales_tracking` verifying registration, login, `demo-seller-001` scoping, `HTTP 403` cross-seller protection, and `closed_at` state transitions.
+  - Frontend `tsc --noEmit`, `npm run lint` (0 errors, 4 pre-existing `@next/next/no-img-element` warnings), and `npm run build` succeeded cleanly.
+
+---
+
+## Entry 22 — Anti-Impersonation Permanent Blacklist & Buyer-Scoped Google One Tap
+- **Date/Time:** 2026-12-16 11:14 (+01:00)
+- **Plans Implemented:** `anti_fraud_blacklist_plan.md` + Buyer-scoped `google_one_tap_plan.md` (separating low-friction Buyer One Tap from strict multi-metric Seller verification while allowing newly onboarded landlords into `/landlord` before publishing).
+- **Anti-Fraud & Blacklist Architecture (`backend/` + `supabase_schema.sql`):**
+  - Added `public.blacklist_registry` and `public.fraud_evidence_logs` tables (with RLS enabled) and `ADMIN_SECRET` / `GOOGLE_CLIENT_ID` configuration to `supabase_schema.sql`, `backend/.env.example`, and `backend/requirements.txt` (`google-auth>=2.35.0`, `requests>=2.31.0`).
+  - Added tombstone banning (`account_status = "banned_fraud"`, never deleting offender records), multi-signal SHA-256 hashing (`normalize_phone`, `hash_sensitive_identifier`, perceptual `photo_hashes`), single-use `ZA-XXXX` walkthrough challenge codes (`GET /api/landlord/challenge-code`), and bank payout holder validation (`POL-06_BANK_HOLDER_MISMATCH` in `ai_engine.py`).
+  - Added buyer fraud reporting (`POST /api/fraud/report`) with reporter deduplication and automatic listing quarantine (`POL-07_BUYER_FRAUD_REPORTS`) + seller suspension (`suspended_review`) at 2+ independent reports, plus Admin moderation endpoints (`GET /api/admin/fraud-queue`, `POST /api/admin/ban-seller/{seller_id}`, `POST /api/admin/clear-seller/{seller_id}`).
+  - Enforced blacklist gates in `POST /api/auth/register`, `get_current_seller` (instant token revocation on ban), `verify-and-publish`, and `reverify`.
+- **Buyer-Scoped Google One Tap (`backend/` + `frontend/`):**
+  - Added `POST /api/auth/google` and `GET /api/auth/buyer/me` issuing isolated `role: "buyer"` tokens (`google.oauth2.id_token.verify_oauth2_token`) that cannot unlock `/landlord`.
+  - Created `frontend/src/components/GoogleOneTap.tsx` (wired globally in `layout.tsx` on public routes only, dormant when `NEXT_PUBLIC_GOOGLE_CLIENT_ID` is unset) and added a compact signed-in buyer badge + sign-out in `Navbar.tsx`.
+- **Landlord, Buyer Modal & Admin UI:**
+  - Updated `frontend/src/app/landlord/page.tsx` with onboarding-vs-publish status indicators, Step 3 `ZA-XXXX` video challenge code, and bank holder + hashed account/ID lock fields.
+  - Updated `frontend/src/components/ListingDetailModal.tsx` with Verified Payout Recipient + zero-inspection-fee warning, Google buyer name/email pre-fill, and a `"Report Fraud / Fee Trap"` submission form.
+  - Created `frontend/src/app/admin/page.tsx` (`X-Admin-Key` moderator console) for reviewing buyer reports and permanently blacklisting offending sellers.
+- **Verification Outcomes:**
+  - Isolated `test_engine.py` `setUp()` from production `SUPABASE_URL` / `GEMINI_API_KEY` env vars and removed a leaked test listing from Supabase.
+  - `python -m unittest discover -s tests -v`: **9/9 tests passed (`OK` in 5.2s)**, verifying bank mismatch hold, 2-report auto-quarantine, permanent ban + instant token revocation, `+234`/`080` phone & stolen photo-hash blocking, and Buyer-vs-Seller token isolation.
+  - Frontend `tsc --noEmit`, `npm run lint` (0 errors, 4 pre-existing `<img>` warnings), and `npm run build` passed across `/`, `/admin`, `/impact`, `/landlord`, and `/list-property`.
+
+---
+
+## Entry 23 — Consolidated Project Implementation Roadmap (`IMPLEMENT.md`) & Revenue Strategy
+- **Date/Time:** 2026-12-16 11:16 (+01:00)
+- **Action:** Consolidated all 7 architectural & implementation plans into a single root document (`IMPLEMENT.md`) alongside ZeroAgent NG's offline-safe post-connection follow-through workflow and 5 legitimate seller-side monetization streams.
+
+---
+
+## Entry 24 — Refactored Plans Into Dedicated `plans/` Directory
+- **Date/Time:** 2026-12-16 11:20 (+01:00)
+- **Reason:** User prefers individual readable `.md` plan files grouped cleanly inside a dedicated folder rather than a single merged `IMPLEMENT.md`.
+- **Change:** Removed `IMPLEMENT.md` from project root and copied all 7 individual implementation plan files (`implementation_plan.md`, `verification_accuracy_plan.md`, `final_implementation_plan.md`, `media_supabase_memorandum_plan.md`, `seller_auth_plan.md`, `google_one_tap_plan.md`, `anti_fraud_blacklist_plan.md`) into `plans/`.

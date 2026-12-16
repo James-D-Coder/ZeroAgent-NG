@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -9,16 +9,24 @@ import {
   ChevronRight,
   Copy,
   Download,
+  Flag,
   MapPin,
   Phone,
   Printer,
   ShieldAlert,
+  ShieldCheck,
   Video,
   X,
   XCircle,
 } from "lucide-react";
-import { assetUrl, formatNaira, generateAgreement } from "@/lib/api";
-import type { AgreementResponse, Listing } from "@/lib/types";
+import {
+  assetUrl,
+  formatNaira,
+  generateAgreement,
+  getStoredBuyerProfile,
+  submitFraudReport,
+} from "@/lib/api";
+import type { AgreementResponse, FraudReasonCode, Listing } from "@/lib/types";
 import { TrustBadge } from "./TrustBadge";
 
 type ModalTab = "overview" | "audit" | "agreement";
@@ -103,6 +111,45 @@ export function ListingDetailModal({
   const [agreementError, setAgreementError] = useState("");
   const [pidginOpen, setPidginOpen] = useState(true);
   const [checklistOpen, setChecklistOpen] = useState(false);
+
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportReason, setReportReason] = useState<FraudReasonCode>("UPFRONT_INSPECTION_FEE");
+  const [reportDetails, setReportDetails] = useState("");
+  const [reporterEmail, setReporterEmail] = useState("");
+  const [reportBusy, setReportBusy] = useState(false);
+  const [reportStatus, setReportStatus] = useState("");
+
+  useEffect(() => {
+    Promise.resolve().then(() => {
+      const buyer = getStoredBuyerProfile();
+      if (buyer) {
+        setBuyerName((prev) => prev || buyer.full_name);
+        setReporterEmail((prev) => prev || buyer.email);
+      }
+    });
+  }, []);
+
+  const handleFraudReport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (reportDetails.trim().length < 8) return;
+    setReportBusy(true);
+    setReportStatus("");
+    try {
+      const res = await submitFraudReport({
+        listing_id: listing.id,
+        reason_code: reportReason,
+        details: reportDetails.trim(),
+        reporter_name: buyerName.trim(),
+        reporter_email: reporterEmail.trim(),
+      });
+      setReportStatus(res.message);
+      setReportDetails("");
+    } catch (err) {
+      setReportStatus(err instanceof Error ? err.message : "Could not record fraud report.");
+    } finally {
+      setReportBusy(false);
+    }
+  };
 
   const handleGenerateAgreement = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -382,19 +429,100 @@ export function ListingDetailModal({
                     )}
                   </div>
 
-                  <div className="border-t border-slate-100 pt-3 flex items-center justify-between gap-2">
-                    <div className="text-xs">
-                      <div className="text-slate-400">Owner</div>
-                      <div className="font-semibold text-slate-900">{listing.landlord_name}</div>
+                  <div className="border-t border-slate-100 pt-3 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-xs">
+                        <div className="text-slate-400">Owner</div>
+                        <div className="font-semibold text-slate-900">{listing.landlord_name}</div>
+                      </div>
+                      {!isQuarantined && (
+                        <a
+                          href={`tel:${listing.landlord_phone}`}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-[#0b4f3a] hover:bg-[#083d2d] text-white px-3 py-2 text-xs font-semibold transition"
+                        >
+                          <Phone className="w-3.5 h-3.5" />
+                          Call Owner
+                        </a>
+                      )}
                     </div>
-                    {!isQuarantined && (
-                      <a
-                        href={`tel:${listing.landlord_phone}`}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#0b4f3a] hover:bg-[#083d2d] text-white px-3 py-2 text-xs font-semibold transition"
+
+                    {listing.bank_account_holder && (
+                      <div className="rounded-lg bg-emerald-50/70 border border-emerald-200 px-2.5 py-2 text-[11px] text-emerald-950 space-y-0.5">
+                        <div className="font-semibold flex items-center gap-1">
+                          <ShieldCheck className="w-3.5 h-3.5 text-[#0b4f3a]" />
+                          Verified Payout Recipient: {listing.bank_account_holder}
+                        </div>
+                        <div className="text-emerald-800">
+                          {listing.bank_name || "Bank"}
+                          {listing.bank_account_last4 ? ` · ••••${listing.bank_account_last4}` : ""} — NEVER transfer to any mismatched name or pay inspection fees.
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between pt-1">
+                      <span className="text-[11px] text-slate-400">
+                        {listing.challenge_code ? `Video Code: ${listing.challenge_code}` : "Zero upfront viewing fee"}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setReportOpen((v) => !v)}
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-700 hover:text-red-800 cursor-pointer"
                       >
-                        <Phone className="w-3.5 h-3.5" />
-                        Call Owner
-                      </a>
+                        <Flag className="w-3 h-3" />
+                        {reportOpen ? "Close Report" : "Report Fraud / Fee Trap"}
+                      </button>
+                    </div>
+
+                    {reportOpen && (
+                      <form
+                        onSubmit={handleFraudReport}
+                        className="rounded-xl border border-red-200 bg-red-50/60 p-3 space-y-2.5 text-xs"
+                      >
+                        <div className="font-semibold text-red-900">
+                          Report Impersonation or Prohibited Fee Demand
+                        </div>
+                        <select
+                          value={reportReason}
+                          onChange={(e) => setReportReason(e.target.value as FraudReasonCode)}
+                          className="w-full rounded-lg border border-red-200 bg-white px-2.5 py-1.5 text-xs"
+                        >
+                          <option value="UPFRONT_INSPECTION_FEE">Asked for inspection / form fee</option>
+                          <option value="WRONG_PROPERTY_IMPERSONATION">
+                            Took me to someone else&apos;s property
+                          </option>
+                          <option value="BANK_NAME_MISMATCH">Bank account name differed from owner</option>
+                          <option value="STOLEN_PHOTOS">Stolen photos or false location</option>
+                          <option value="OTHER_SCAM">Other scam attempt</option>
+                        </select>
+                        <textarea
+                          rows={2}
+                          required
+                          minLength={8}
+                          value={reportDetails}
+                          onChange={(e) => setReportDetails(e.target.value)}
+                          placeholder="Describe what happened (date, demand made, wrong building, mismatched bank name)..."
+                          className="w-full rounded-lg border border-red-200 bg-white px-2.5 py-1.5 text-xs"
+                        />
+                        {!reporterEmail && (
+                          <input
+                            type="email"
+                            value={reporterEmail}
+                            onChange={(e) => setReporterEmail(e.target.value)}
+                            placeholder="Your email (optional, for case updates)"
+                            className="w-full rounded-lg border border-red-200 bg-white px-2.5 py-1.5 text-xs"
+                          />
+                        )}
+                        <button
+                          type="submit"
+                          disabled={reportBusy}
+                          className="w-full rounded-lg bg-red-700 hover:bg-red-800 text-white py-1.5 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                        >
+                          {reportBusy ? "Submitting..." : "Submit Fraud Report"}
+                        </button>
+                        {reportStatus && (
+                          <div className="text-[11px] font-medium text-red-900">{reportStatus}</div>
+                        )}
+                      </form>
                     )}
                   </div>
                 </div>

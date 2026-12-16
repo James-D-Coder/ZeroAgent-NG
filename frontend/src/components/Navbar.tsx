@@ -3,9 +3,9 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { BarChart3, Building2, Download, Home, ShieldCheck } from "lucide-react";
-import { fetchHealth } from "@/lib/api";
-import type { DealType, HealthPayload } from "@/lib/types";
+import { BarChart3, Building2, Download, Home, LogOut, ShieldCheck } from "lucide-react";
+import { clearBuyerSession, fetchHealth, getStoredBuyerProfile } from "@/lib/api";
+import type { BuyerProfile, DealType, HealthPayload } from "@/lib/types";
 
 const CATEGORY_LINKS: Array<{ label: string; deal: "all" | DealType }> = [
   { label: "All", deal: "all" },
@@ -27,9 +27,13 @@ export function Navbar() {
     return "all";
   });
   const [canInstall, setCanInstall] = useState(false);
+  const [buyer, setBuyer] = useState<BuyerProfile | null>(null);
 
   useEffect(() => {
     fetchHealth().then(setHealth);
+    Promise.resolve().then(() => {
+      setBuyer(getStoredBuyerProfile());
+    });
 
     const syncFromUrl = () => {
       const params = new URLSearchParams(window.location.search);
@@ -46,13 +50,19 @@ export function Navbar() {
       setCanInstall(Boolean((e as CustomEvent<boolean>).detail));
     };
 
+    const onBuyerAuth = () => {
+      setBuyer(getStoredBuyerProfile());
+    };
+
     window.addEventListener("popstate", syncFromUrl);
     window.addEventListener("zeroagent:deal-change", onDealSync);
     window.addEventListener("zeroagent:install-state", onInstallState);
+    window.addEventListener("zeroagent:buyer-auth-change", onBuyerAuth);
     return () => {
       window.removeEventListener("popstate", syncFromUrl);
       window.removeEventListener("zeroagent:deal-change", onDealSync);
       window.removeEventListener("zeroagent:install-state", onInstallState);
+      window.removeEventListener("zeroagent:buyer-auth-change", onBuyerAuth);
     };
   }, []);
 
@@ -150,6 +160,28 @@ export function Navbar() {
                 <Download className="w-3.5 h-3.5" />
                 Install App
               </button>
+            )}
+
+            {buyer && (
+              <div className="hidden md:inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-[#0b4f3a]">
+                <span className="truncate max-w-[120px]">{buyer.full_name.split(" ")[0]}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    try {
+                      window.google?.accounts?.id?.disableAutoSelect?.();
+                    } catch {
+                      // Ignore
+                    }
+                    clearBuyerSession();
+                  }}
+                  title="Sign out buyer session"
+                  className="text-emerald-700 hover:text-red-700 cursor-pointer"
+                  aria-label="Sign out buyer"
+                >
+                  <LogOut className="w-3 h-3" />
+                </button>
+              </div>
             )}
 
             <Link

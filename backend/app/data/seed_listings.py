@@ -96,6 +96,7 @@ def get_seed_listings() -> list[Listing]:
     return [
         Listing(
             id="crs-calabar-001",
+            owner_id="demo-seller-001",
             title="Distress 2-Room Self-Con (Rent-to-Fix) — Goldie / UNICAL Axis",
             description=(
                 "Direct landlord distressed rental 6 minutes from UNICAL gate. Structure is solid concrete "
@@ -167,6 +168,7 @@ def get_seed_listings() -> list[Listing]:
         ),
         Listing(
             id="crs-akpabuyo-002",
+            owner_id="demo-seller-001",
             title="600sqm Direct Dry Plot (Distress Cash Sale) — Akpabuyo",
             description=(
                 "Genuine 1 full plot (600sqm) along Ikot Nakanda dry upland road, Akpabuyo LGA. "
@@ -238,6 +240,7 @@ def get_seed_listings() -> list[Listing]:
         ),
         Listing(
             id="los-ikorodu-003",
+            owner_id="demo-seller-001",
             title="Zero-Agent 2-Bedroom Flat — Agric-Owutu, Ikorodu",
             description=(
                 "Clean 2-bedroom flat in a fenced 4-flat compound near Agric bus stop, Ikorodu. "
@@ -303,6 +306,7 @@ def get_seed_listings() -> list[Listing]:
         ),
         Listing(
             id="los-epe-004",
+            owner_id="demo-seller-001",
             title="Cheap Freehold Land (600sqm) with Excision — Ketu-Epe",
             description=(
                 "Dry upland plot in Ketu-Epe growth corridor, 12 mins off Epe expressway. "
@@ -372,6 +376,7 @@ def get_seed_listings() -> list[Listing]:
         ),
         Listing(
             id="crs-marian-005",
+            owner_id="demo-seller-001",
             title="Shared-Ready 3-Bedroom Flat — Marian / State Housing",
             description=(
                 "Spacious 3-bedroom apartment in quiet Marian street. Ideal for a family or 3 verified "
@@ -436,6 +441,7 @@ def get_seed_listings() -> list[Listing]:
         ),
         Listing(
             id="crs-ikotishie-006",
+            owner_id="demo-seller-001",
             title="Direct 3-Bedroom Bungalow (Distress Sale) — Ikot Ishie",
             description=(
                 "Solid fenced 3-bedroom detached bungalow on a half-plot in Ikot Ishie, Calabar Municipal. "
@@ -502,6 +508,7 @@ def get_seed_listings() -> list[Listing]:
         ),
         Listing(
             id="los-ajah-scam-999",
+            owner_id="demo-seller-001",
             title="[QUARANTINED DEMO] 3-Bedroom Duplex in Ajah for ₦250k/yr",
             description=(
                 "Urgent giveaway rent in Lekki-Ajah! Pay ₦25,000 inspection & form fee before seeing gate."

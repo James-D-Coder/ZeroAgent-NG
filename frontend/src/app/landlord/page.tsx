@@ -6,32 +6,43 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  Building2,
   Camera,
   CheckCircle2,
   ChevronDown,
   Eye,
   EyeOff,
+  KeyRound,
+  LogOut,
   Mic,
   MicOff,
   Plus,
   RefreshCw,
   ShieldAlert,
+  ShieldCheck,
   Trash2,
   Upload,
+  UserCheck,
   Video,
 } from "lucide-react";
 import { TrustBadge } from "@/components/TrustBadge";
 import {
   analyzeDraft,
   assetUrl,
+  clearSellerSession,
   deleteListing,
-  fetchListings,
+  fetchCurrentSeller,
+  fetchLandlordChallengeCode,
+  fetchMyLandlordListings,
   formatNaira,
+  getStoredSellerToken,
+  loginSeller,
+  registerSeller,
   reverifyListing,
   updateListingStatus,
   verifyAndPublishListing,
 } from "@/lib/api";
-import type { DealType, DraftAnalysisResponse, Listing } from "@/lib/types";
+import type { DealType, DraftAnalysisResponse, Listing, SellerProfile } from "@/lib/types";
 
 interface DemoPreset {
   label: string;
@@ -126,11 +137,23 @@ const NIGERIA_STATE_SUGGESTIONS = [
 ];
 
 export default function LandlordPortalPage() {
-  const [portalTab, setPortalTab] = useState<"manage" | "upload">("upload");
+  const [portalTab, setPortalTab] = useState<"manage" | "upload">("manage");
+
+  // Seller Authentication state
+  const [seller, setSeller] = useState<SellerProfile | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
+  const [authMode, setAuthMode] = useState<"login" | "register">("login");
+  const [authFullName, setAuthFullName] = useState("");
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPhone, setAuthPhone] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState("");
 
   // Manage Listings state
   const [myListings, setMyListings] = useState<Listing[]>([]);
   const [loadingManage, setLoadingManage] = useState(true);
+  const [manageFilter, setManageFilter] = useState<"all" | "live" | "holds" | "closed">("all");
   const [ownerFilter, setOwnerFilter] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -178,6 +201,11 @@ export default function LandlordPortalPage() {
   const [docPhotos, setDocPhotos] = useState<File[]>([]);
   const [walkthroughVideo, setWalkthroughVideo] = useState<File | null>(null);
   const [videoStatus, setVideoStatus] = useState("");
+  const [challengeCode, setChallengeCode] = useState("");
+  const [bankName, setBankName] = useState("");
+  const [bankAccountHolder, setBankAccountHolder] = useState("");
+  const [bankAccountNumber, setBankAccountNumber] = useState("");
+  const [ownerIdNumber, setOwnerIdNumber] = useState("");
 
   const [submitting, setSubmitting] = useState(false);
   const [published, setPublished] = useState<Listing | null>(null);
@@ -185,22 +213,113 @@ export default function LandlordPortalPage() {
 
   useEffect(() => {
     let active = true;
-    fetchListings({
-      include_quarantined: true,
-      include_unavailable: true,
-      include_landlord_only: true,
-    })
-      .then(({ listings }) => {
-        if (active) setMyListings(listings);
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        if (active) setLoadingManage(false);
+    const token = getStoredSellerToken();
+    if (!token) {
+      Promise.resolve().then(() => {
+        if (!active) return;
+        setSeller(null);
+        setMyListings([]);
+        setAuthChecked(true);
+        setLoadingManage(false);
       });
+      return () => {
+        active = false;
+      };
+    }
+
+    Promise.all([
+      fetchCurrentSeller(),
+      fetchMyLandlordListings(),
+      fetchLandlordChallengeCode().catch(() => null),
+    ])
+      .then(([profile, listings, challenge]) => {
+        if (!active) return;
+        setSeller(profile);
+        setMyListings(listings);
+        setLandlordName((prev) => prev || profile.full_name);
+        setLandlordPhone((prev) => prev || profile.phone);
+        setBankName((prev) => prev || profile.bank_name || "");
+        setBankAccountHolder((prev) => prev || profile.bank_account_holder || profile.full_name);
+        if (challenge?.challenge_code) {
+          setChallengeCode((prev) => prev || challenge.challenge_code);
+        }
+      })
+      .catch(() => {
+        if (!active) return;
+        clearSellerSession();
+        setSeller(null);
+        setMyListings([]);
+      })
+      .finally(() => {
+        if (!active) return;
+        setAuthChecked(true);
+        setLoadingManage(false);
+      });
+
     return () => {
       active = false;
     };
   }, [refreshNonce]);
+
+  const applyAuthenticatedSeller = (profile: SellerProfile) => {
+    setSeller(profile);
+    setLandlordName((prev) => prev || profile.full_name);
+    setLandlordPhone((prev) => prev || profile.phone);
+    setAuthError("");
+    setLoadingManage(true);
+    setRefreshNonce((n) => n + 1);
+  };
+
+  const handleAuthSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthBusy(true);
+    setAuthError("");
+    try {
+      const res =
+        authMode === "register"
+          ? await registerSeller({
+              full_name: authFullName.trim(),
+              email: authEmail.trim(),
+              phone: authPhone.trim(),
+              password: authPassword,
+            })
+          : await loginSeller({
+              email: authEmail.trim(),
+              password: authPassword,
+            });
+      applyAuthenticatedSeller(res.seller);
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : "Authentication failed");
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleDemoSellerLogin = async () => {
+    setAuthBusy(true);
+    setAuthError("");
+    try {
+      const res = await loginSeller({
+        email: "demo.seller@zeroagent.ng",
+        password: "DemoSeller123!",
+      });
+      applyAuthenticatedSeller(res.seller);
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : "Could not sign in to Demo Seller");
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleSignOut = () => {
+    clearSellerSession();
+    setSeller(null);
+    setMyListings([]);
+    setPublished(null);
+    setLandlordName("");
+    setLandlordPhone("");
+    setManageNotice("");
+  };
 
   const handleToggleAvailability = async (item: Listing) => {
     const nextStatus = item.status === "rented_or_sold" ? "available" : "rented_or_sold";
@@ -424,6 +543,11 @@ export default function LandlordPortalPage() {
       fd.append("amenities_json", JSON.stringify(amenities));
       fd.append("submitted_doc_types_json", JSON.stringify(selectedDocs));
       fd.append("document_text_or_notes", docNotes);
+      fd.append("challenge_code", challengeCode);
+      fd.append("bank_name", bankName);
+      fd.append("bank_account_holder", bankAccountHolder);
+      fd.append("bank_account_number", bankAccountNumber);
+      fd.append("owner_id_number", ownerIdNumber);
 
       for (const file of propertyPhotos) fd.append("property_photos", file);
       for (const file of docPhotos) fd.append("document_photos", file);
@@ -439,7 +563,22 @@ export default function LandlordPortalPage() {
     }
   };
 
+  const liveListings = myListings.filter(
+    (x) => x.visibility !== "landlord_only" && x.status !== "rented_or_sold"
+  );
+  const holdListings = myListings.filter((x) => x.visibility === "landlord_only");
+  const closedListings = myListings.filter(
+    (x) => x.visibility !== "landlord_only" && x.status === "rented_or_sold"
+  );
+  const portfolioValue = myListings.reduce((sum, x) => sum + (x.price_ngn || 0), 0);
+
   const visibleManaged = myListings.filter((item) => {
+    const isPrivateHold = item.visibility === "landlord_only";
+    const isClosed = item.status === "rented_or_sold";
+    if (manageFilter === "live" && (isPrivateHold || isClosed)) return false;
+    if (manageFilter === "holds" && !isPrivateHold) return false;
+    if (manageFilter === "closed" && (isPrivateHold || !isClosed)) return false;
+
     if (!ownerFilter.trim()) return true;
     const q = ownerFilter.toLowerCase();
     return (
@@ -450,48 +589,310 @@ export default function LandlordPortalPage() {
     );
   });
 
-  const policyHoldCount = myListings.filter((x) => x.visibility === "landlord_only").length;
+  const policyHoldCount = holdListings.length;
+
+  if (!authChecked) {
+    return (
+      <div className="mx-auto max-w-4xl px-4 sm:px-6 py-10 space-y-4">
+        <div className="h-16 rounded-2xl bg-white border border-slate-200 animate-pulse" />
+        <div className="h-64 rounded-2xl bg-white border border-slate-200 animate-pulse" />
+      </div>
+    );
+  }
+
+  if (!seller) {
+    return (
+      <div className="mx-auto max-w-4xl px-4 sm:px-6 py-10 space-y-6">
+        <div className="flex items-center justify-between gap-4">
+          <Link
+            href="/"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-[#0b4f3a]"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            Back to Buyer Marketplace
+          </Link>
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1 text-[11px] font-semibold text-[#0b4f3a]">
+            <ShieldCheck className="w-3.5 h-3.5" />
+            Seller Account Isolation Active
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
+          {/* Left Explainer Card */}
+          <div className="md:col-span-5 rounded-2xl bg-[#0b4f3a] text-white p-6 space-y-4">
+            <div className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-[11px] font-semibold">
+              <Building2 className="w-3.5 h-3.5" />
+              ZeroAgent Landlord &amp; Landowner Portal
+            </div>
+            <h1 className="text-2xl font-bold leading-snug">
+              Your private workspace to list, track sales &amp; resolve AI holds.
+            </h1>
+            <ul className="space-y-2.5 text-xs text-emerald-100">
+              <li className="flex items-start gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-300 shrink-0 mt-0.5" />
+                Only your account can view your private AI Policy Holds, edit prices, or delete listings.
+              </li>
+              <li className="flex items-start gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-300 shrink-0 mt-0.5" />
+                Track live public inventory vs. closed rentals &amp; land sales with timestamps.
+              </li>
+              <li className="flex items-start gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-300 shrink-0 mt-0.5" />
+                Buyers browse freely with zero sign-up and contact you directly — zero agent fees.
+              </li>
+            </ul>
+
+            <div className="pt-2 border-t border-white/15 space-y-2">
+              <p className="text-[11px] text-emerald-200">
+                Evaluating or judging ZeroAgent NG? Launch a pre-populated Cross River &amp; Lagos portfolio:
+              </p>
+              <button
+                type="button"
+                disabled={authBusy}
+                onClick={handleDemoSellerLogin}
+                className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 px-4 py-2.5 text-xs font-bold transition cursor-pointer disabled:opacity-60"
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                Try Demo Seller Account
+              </button>
+              <p className="text-[10px] text-emerald-200/90 text-center">
+                Demo login: demo.seller@zeroagent.ng
+              </p>
+            </div>
+          </div>
+
+          {/* Right Auth Form */}
+          <div className="md:col-span-7 rounded-2xl border border-slate-200 bg-white p-6 space-y-5">
+            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1 text-xs font-semibold">
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode("login");
+                  setAuthError("");
+                }}
+                className={`px-4 py-2 rounded-lg transition cursor-pointer ${
+                  authMode === "login"
+                    ? "bg-white text-slate-900 shadow-xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Sign In
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode("register");
+                  setAuthError("");
+                }}
+                className={`px-4 py-2 rounded-lg transition cursor-pointer ${
+                  authMode === "register"
+                    ? "bg-white text-slate-900 shadow-xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Create Seller Account
+              </button>
+            </div>
+
+            {authError && (
+              <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-800">
+                {authError}
+              </div>
+            )}
+
+            <form onSubmit={handleAuthSubmit} className="space-y-4">
+              {authMode === "register" && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">
+                      Full Legal Name *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={authFullName}
+                      onChange={(e) => setAuthFullName(e.target.value)}
+                      placeholder="e.g. Chief Eyo Bassey"
+                      className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:outline-none focus:border-[#0b4f3a]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">
+                      Direct Phone / WhatsApp *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={authPhone}
+                      onChange={(e) => setAuthPhone(e.target.value)}
+                      placeholder="+234 803 555 0199"
+                      className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:outline-none focus:border-[#0b4f3a]"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  Email Address *
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={authEmail}
+                  onChange={(e) => setAuthEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:outline-none focus:border-[#0b4f3a]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  Password *
+                </label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={authPassword}
+                  onChange={(e) => setAuthPassword(e.target.value)}
+                  placeholder="At least 6 characters"
+                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:outline-none focus:border-[#0b4f3a]"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={authBusy}
+                className="w-full rounded-xl bg-[#0b4f3a] hover:bg-[#083d2d] text-white px-4 py-2.5 text-sm font-semibold transition cursor-pointer disabled:opacity-60"
+              >
+                {authBusy
+                  ? "Signing in..."
+                  : authMode === "register"
+                    ? "Create Seller Account & Enter Dashboard"
+                    : "Sign In to Landlord Dashboard"}
+              </button>
+            </form>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-4xl px-4 sm:px-6 py-8 space-y-6">
-      {/* Header + Mode Switcher */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
-        <div className="space-y-1">
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Landlord Portal</h1>
-          <p className="text-sm text-slate-500">
-            Instant AI verification upon upload. Listings failing checks stay private here until resolved.
-          </p>
+      {/* Seller Identity Bar + Portal Mode Switcher */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-semibold text-[#0b4f3a]">
+                <UserCheck className="w-3.5 h-3.5" />
+                {seller.full_name}
+              </span>
+              <span
+                className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${
+                  seller.account_status === "suspended_review"
+                    ? "bg-red-50 text-red-800 border-red-200"
+                    : seller.has_kyc_anchor
+                      ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                      : "bg-slate-50 text-slate-700 border-slate-200"
+                }`}
+              >
+                {seller.account_status === "suspended_review"
+                  ? "Suspended Under Fraud Review"
+                  : seller.has_kyc_anchor
+                    ? "ID & Bank Anchored"
+                    : "Onboarded · Strict Per-Property Gate"}
+              </span>
+              <span
+                className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${
+                  policyHoldCount > 0
+                    ? "bg-amber-50 text-amber-900 border-amber-200"
+                    : "bg-slate-50 text-slate-700 border-slate-200"
+                }`}
+              >
+                {policyHoldCount > 0
+                  ? `${policyHoldCount} Policy Hold${policyHoldCount > 1 ? "s" : ""} to Fix`
+                  : "Good Policy Standing"}
+              </span>
+            </div>
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
+              Personal Landlord Dashboard
+            </h1>
+            <p className="text-xs text-slate-500">
+              {seller.email} · {seller.phone}
+            </p>
+            {seller.account_status === "suspended_review" && (
+              <p className="text-xs font-medium text-red-700 pt-1">
+                Publishing is paused because buyer fraud reports triggered an anti-impersonation review.
+              </p>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1 text-xs font-semibold">
+              <button
+                type="button"
+                onClick={() => setPortalTab("manage")}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg transition cursor-pointer ${
+                  portalTab === "manage"
+                    ? "bg-[#0b4f3a] text-white"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                <span>My Properties ({myListings.length})</span>
+                {policyHoldCount > 0 && (
+                  <span className="rounded-full bg-amber-400 text-slate-950 px-1.5 py-0.2 text-[10px] font-bold">
+                    {policyHoldCount}
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPortalTab("upload")}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg transition cursor-pointer ${
+                  portalTab === "upload"
+                    ? "bg-[#0b4f3a] text-white"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Upload New
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleSignOut}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              Sign Out
+            </button>
+          </div>
         </div>
 
-        <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 text-xs font-semibold">
-          <button
-            type="button"
-            onClick={() => setPortalTab("upload")}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg transition cursor-pointer ${
-              portalTab === "upload"
-                ? "bg-[#0b4f3a] text-white"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Upload Property
-          </button>
-          <button
-            type="button"
-            onClick={() => setPortalTab("manage")}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg transition cursor-pointer ${
-              portalTab === "manage"
-                ? "bg-[#0b4f3a] text-white"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            <span>Manage Properties ({myListings.length})</span>
-            {policyHoldCount > 0 && (
-              <span className="rounded-full bg-amber-400 text-slate-950 px-1.5 py-0.2 text-[10px] font-bold">
-                {policyHoldCount} hold
-              </span>
-            )}
-          </button>
+        {/* 4 Personal Sales & Portfolio KPIs */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-slate-100">
+          <div className="rounded-xl bg-emerald-50/60 border border-emerald-200/80 px-3.5 py-2.5">
+            <div className="text-[11px] font-medium text-emerald-800">Live Public</div>
+            <div className="text-lg font-bold text-slate-900">{liveListings.length}</div>
+          </div>
+          <div className="rounded-xl bg-amber-50/70 border border-amber-200/80 px-3.5 py-2.5">
+            <div className="text-[11px] font-medium text-amber-900">AI Policy Holds</div>
+            <div className="text-lg font-bold text-slate-900">{holdListings.length}</div>
+          </div>
+          <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5">
+            <div className="text-[11px] font-medium text-slate-600">Closed (Rented / Sold)</div>
+            <div className="text-lg font-bold text-slate-900">{closedListings.length}</div>
+          </div>
+          <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5">
+            <div className="text-[11px] font-medium text-slate-600">Portfolio Value</div>
+            <div className="text-base sm:text-lg font-bold text-slate-900">
+              {formatNaira(portfolioValue)}
+            </div>
+          </div>
         </div>
       </div>
 
@@ -499,16 +900,36 @@ export default function LandlordPortalPage() {
       {portalTab === "manage" && (
         <section className="animate-fade-up space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: "all", label: `All (${myListings.length})` },
+                  { id: "live", label: `Live (${liveListings.length})` },
+                  { id: "holds", label: `Holds (${holdListings.length})` },
+                  { id: "closed", label: `Closed (${closedListings.length})` },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setManageFilter(tab.id)}
+                  className={`rounded-full px-3 py-1.5 text-xs font-semibold border transition cursor-pointer ${
+                    manageFilter === tab.id
+                      ? "bg-slate-900 text-white border-slate-900"
+                      : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
             <input
               type="text"
               value={ownerFilter}
               onChange={(e) => setOwnerFilter(e.target.value)}
-              placeholder="Filter by owner, state, title, or area..."
-              className="sm:w-80 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm focus:outline-none focus:border-[#0b4f3a]"
+              placeholder="Search your titles, LGA, or state..."
+              className="sm:w-64 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs focus:outline-none focus:border-[#0b4f3a]"
             />
-            <span className="text-xs text-slate-500">
-              Only <strong>Public · Available</strong> properties are visible on the Buyer Marketplace.
-            </span>
           </div>
 
           {manageNotice && (
@@ -583,6 +1004,11 @@ export default function LandlordPortalPage() {
                             {formatNaira(item.price_ngn)}{" "}
                             {item.price_unit === "per_year" ? "/ yr" : "outright"} · {item.state} · Owner:{" "}
                             <span className="font-medium text-slate-700">{item.landlord_name}</span>
+                            {isUnavailable && item.closed_at && (
+                              <span className="ml-2 text-slate-400">
+                                · Closed {new Date(item.closed_at).toLocaleDateString("en-NG")}
+                              </span>
+                            )}
                           </p>
                         </div>
                       </div>
@@ -1116,6 +1542,90 @@ export default function LandlordPortalPage() {
                   placeholder="Optional reference details (e.g. Owner name, Survey Plan number)"
                   className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs"
                 />
+              </div>
+
+              {/* Anti-Impersonation Identity & Bank Lock */}
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                      <ShieldCheck className="w-4 h-4 text-[#0b4f3a]" />
+                      Anti-Impersonation Owner &amp; Bank Lock
+                    </div>
+                    <p className="text-[11px] text-slate-600">
+                      Protects buyers from fake agents. Your bank holder name must match the property owner; account &amp; ID digits are hashed.
+                    </p>
+                  </div>
+                  {challengeCode && (
+                    <div className="inline-flex items-center gap-2 rounded-lg bg-white border border-emerald-200 px-3 py-1.5 text-xs">
+                      <span className="text-slate-500">Video Code:</span>
+                      <strong className="font-mono text-[#0b4f3a]">{challengeCode}</strong>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          fetchLandlordChallengeCode()
+                            .then((r) => setChallengeCode(r.challenge_code))
+                            .catch(() => undefined)
+                        }
+                        className="text-slate-400 hover:text-slate-700 cursor-pointer"
+                        title="Refresh challenge code"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                      Receiving Bank Name
+                    </label>
+                    <input
+                      type="text"
+                      value={bankName}
+                      onChange={(e) => setBankName(e.target.value)}
+                      placeholder="e.g. Zenith Bank / Access Bank"
+                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                      Bank Account Holder Name (Shown to Buyers)
+                    </label>
+                    <input
+                      type="text"
+                      value={bankAccountHolder}
+                      onChange={(e) => setBankAccountHolder(e.target.value)}
+                      placeholder="Must match Landlord Name"
+                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                      Receiving Account Number (Hashed · Last 4 shown)
+                    </label>
+                    <input
+                      type="text"
+                      value={bankAccountNumber}
+                      onChange={(e) => setBankAccountNumber(e.target.value)}
+                      placeholder="10-digit NUBAN (optional)"
+                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                      NIN / Voter&apos;s Card Ref (Hashed for Blacklist Defense)
+                    </label>
+                    <input
+                      type="text"
+                      value={ownerIdNumber}
+                      onChange={(e) => setOwnerIdNumber(e.target.value)}
+                      placeholder="Hashed via SHA-256 on server"
+                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
+                    />
+                  </div>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

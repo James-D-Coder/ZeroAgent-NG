@@ -1,17 +1,146 @@
 import type {
+  AdminFraudQueuePayload,
   AgreementResponse,
+  AuthResponse,
   BenchmarksPayload,
+  BuyerAuthResponse,
+  BuyerProfile,
   DealType,
   DraftAnalysisResponse,
+  FraudReasonCode,
   HealthPayload,
   Listing,
   SearchResponse,
+  SellerProfile,
 } from "./types";
 
 export const API_BASE =
   process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || "http://localhost:8000";
 
 const LISTINGS_CACHE_KEY = "zeroagent_cached_listings_v1";
+const SELLER_TOKEN_KEY = "zeroagent_seller_token_v1";
+const SELLER_PROFILE_KEY = "zeroagent_seller_profile_v1";
+const BUYER_TOKEN_KEY = "zeroagent_buyer_token_v1";
+const BUYER_PROFILE_KEY = "zeroagent_buyer_profile_v1";
+
+function emitBuyerAuthChange(): void {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("zeroagent:buyer-auth-change"));
+  }
+}
+
+export function getStoredBuyerToken(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return localStorage.getItem(BUYER_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function getStoredBuyerProfile(): BuyerProfile | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(BUYER_PROFILE_KEY);
+    return raw ? (JSON.parse(raw) as BuyerProfile) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveBuyerSession(auth: BuyerAuthResponse): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(BUYER_TOKEN_KEY, auth.access_token);
+    localStorage.setItem(BUYER_PROFILE_KEY, JSON.stringify(auth.buyer));
+    emitBuyerAuthChange();
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function clearBuyerSession(): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.removeItem(BUYER_TOKEN_KEY);
+    localStorage.removeItem(BUYER_PROFILE_KEY);
+    emitBuyerAuthChange();
+  } catch {
+    // Ignore
+  }
+}
+
+function buyerAuthHeaders(extra: Record<string, string> = {}): Record<string, string> {
+  const token = getStoredBuyerToken();
+  if (!token) return extra;
+  return { ...extra, Authorization: `Bearer ${token}` };
+}
+
+export function getStoredSellerToken(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return localStorage.getItem(SELLER_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function getStoredSellerProfile(): SellerProfile | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(SELLER_PROFILE_KEY);
+    return raw ? (JSON.parse(raw) as SellerProfile) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveSellerSession(auth: AuthResponse): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(SELLER_TOKEN_KEY, auth.access_token);
+    localStorage.setItem(SELLER_PROFILE_KEY, JSON.stringify(auth.seller));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function clearSellerSession(): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.removeItem(SELLER_TOKEN_KEY);
+    localStorage.removeItem(SELLER_PROFILE_KEY);
+  } catch {
+    // Ignore
+  }
+}
+
+function authHeaders(extra: Record<string, string> = {}): Record<string, string> {
+  const token = getStoredSellerToken();
+  if (!token) return extra;
+  return { ...extra, Authorization: `Bearer ${token}` };
+}
+
+async function parseErrorAndHandleAuth(res: Response, fallback: string): Promise<string> {
+  if (res.status === 401) {
+    clearSellerSession();
+  }
+  try {
+    const text = await res.text();
+    if (!text) return fallback;
+    try {
+      const parsed = JSON.parse(text) as { detail?: string };
+      if (parsed && typeof parsed.detail === "string") {
+        return parsed.detail;
+      }
+    } catch {
+      // Plain text error body
+    }
+    return text;
+  } catch {
+    return fallback;
+  }
+}
 
 const SAMPLE_PHOTO_MAP: Record<string, string> = {
   "/uploads/samples/calabar-scrap.svg": "/images/listings/calabar-fixer.jpg",
@@ -153,14 +282,78 @@ export async function analyzeDraft(payload: {
   return res.json();
 }
 
+export async function registerSeller(payload: {
+  full_name: string;
+  email: string;
+  phone: string;
+  password: string;
+}): Promise<AuthResponse> {
+  const res = await fetch(`${API_BASE}/api/auth/register`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    throw new Error(await parseErrorAndHandleAuth(res, "Could not create seller account"));
+  }
+  const data = (await res.json()) as AuthResponse;
+  saveSellerSession(data);
+  return data;
+}
+
+export async function loginSeller(payload: {
+  email: string;
+  password: string;
+}): Promise<AuthResponse> {
+  const res = await fetch(`${API_BASE}/api/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    throw new Error(await parseErrorAndHandleAuth(res, "Invalid email or password"));
+  }
+  const data = (await res.json()) as AuthResponse;
+  saveSellerSession(data);
+  return data;
+}
+
+export async function fetchCurrentSeller(): Promise<SellerProfile> {
+  const res = await fetch(`${API_BASE}/api/auth/me`, {
+    headers: authHeaders(),
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    throw new Error(await parseErrorAndHandleAuth(res, "Seller session expired"));
+  }
+  const seller = (await res.json()) as SellerProfile;
+  try {
+    localStorage.setItem(SELLER_PROFILE_KEY, JSON.stringify(seller));
+  } catch {
+    // Ignore
+  }
+  return seller;
+}
+
+export async function fetchMyLandlordListings(): Promise<Listing[]> {
+  const res = await fetch(`${API_BASE}/api/landlord/listings`, {
+    headers: authHeaders(),
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    throw new Error(await parseErrorAndHandleAuth(res, "Could not load your properties"));
+  }
+  return res.json();
+}
+
 export async function verifyAndPublishListing(formData: FormData): Promise<Listing> {
   const res = await fetch(`${API_BASE}/api/listings/verify-and-publish`, {
     method: "POST",
+    headers: authHeaders(),
     body: formData,
   });
   if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(errText || "Verification failed");
+    throw new Error(await parseErrorAndHandleAuth(res, "Verification failed"));
   }
   return res.json();
 }
@@ -189,11 +382,11 @@ export async function updateListingStatus(
 ): Promise<Listing> {
   const res = await fetch(`${API_BASE}/api/listings/${listingId}/status`, {
     method: "PATCH",
-    headers: { "Content-Type": "application/json" },
+    headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify({ status }),
   });
   if (!res.ok) {
-    throw new Error("Could not update property status");
+    throw new Error(await parseErrorAndHandleAuth(res, "Could not update property status"));
   }
   return res.json();
 }
@@ -201,10 +394,109 @@ export async function updateListingStatus(
 export async function deleteListing(listingId: string): Promise<void> {
   const res = await fetch(`${API_BASE}/api/listings/${listingId}`, {
     method: "DELETE",
+    headers: authHeaders(),
   });
   if (!res.ok) {
-    throw new Error("Could not delete property");
+    throw new Error(await parseErrorAndHandleAuth(res, "Could not delete property"));
   }
+}
+
+export async function googleBuyerSignIn(credential: string): Promise<BuyerAuthResponse> {
+  const res = await fetch(`${API_BASE}/api/auth/google`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ credential }),
+  });
+  if (!res.ok) {
+    throw new Error(await parseErrorAndHandleAuth(res, "Google buyer sign-in failed"));
+  }
+  const data = (await res.json()) as BuyerAuthResponse;
+  saveBuyerSession(data);
+  return data;
+}
+
+export async function fetchLandlordChallengeCode(): Promise<{
+  challenge_code: string;
+  seller_id: string;
+  instruction: string;
+}> {
+  const res = await fetch(`${API_BASE}/api/landlord/challenge-code`, {
+    headers: authHeaders(),
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    throw new Error(await parseErrorAndHandleAuth(res, "Could not generate challenge code"));
+  }
+  return res.json();
+}
+
+export async function submitFraudReport(payload: {
+  listing_id: string;
+  reason_code: FraudReasonCode;
+  details: string;
+  reporter_name?: string;
+  reporter_email?: string;
+}): Promise<{
+  recorded: boolean;
+  already_reported: boolean;
+  auto_quarantined: boolean;
+  report_id: string;
+  message: string;
+}> {
+  const res = await fetch(`${API_BASE}/api/fraud/report`, {
+    method: "POST",
+    headers: buyerAuthHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    throw new Error(await parseErrorAndHandleAuth(res, "Could not submit fraud report"));
+  }
+  return res.json();
+}
+
+export async function fetchAdminFraudQueue(adminKey: string): Promise<AdminFraudQueuePayload> {
+  const res = await fetch(`${API_BASE}/api/admin/fraud-queue`, {
+    headers: { "X-Admin-Key": adminKey },
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    throw new Error(await parseErrorAndHandleAuth(res, "Unauthorized moderator key"));
+  }
+  return res.json();
+}
+
+export async function adminBanSeller(
+  adminKey: string,
+  sellerId: string,
+  reason: string,
+  listingId?: string
+): Promise<{ banned: boolean; seller: SellerProfile; blacklist_count: number }> {
+  const res = await fetch(`${API_BASE}/api/admin/ban-seller/${sellerId}`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Admin-Key": adminKey,
+    },
+    body: JSON.stringify({ reason, listing_id: listingId || null }),
+  });
+  if (!res.ok) {
+    throw new Error(await parseErrorAndHandleAuth(res, "Could not ban seller"));
+  }
+  return res.json();
+}
+
+export async function adminClearSeller(
+  adminKey: string,
+  sellerId: string
+): Promise<{ restored: boolean; seller: SellerProfile }> {
+  const res = await fetch(`${API_BASE}/api/admin/clear-seller/${sellerId}`, {
+    method: "POST",
+    headers: { "X-Admin-Key": adminKey },
+  });
+  if (!res.ok) {
+    throw new Error(await parseErrorAndHandleAuth(res, "Could not clear seller"));
+  }
+  return res.json();
 }
 
 export async function reverifyListing(
@@ -213,11 +505,11 @@ export async function reverifyListing(
 ): Promise<Listing> {
   const res = await fetch(`${API_BASE}/api/listings/${listingId}/reverify`, {
     method: "POST",
+    headers: authHeaders(),
     body: formData,
   });
   if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(errText || "Re-verification failed");
+    throw new Error(await parseErrorAndHandleAuth(res, "Re-verification failed"));
   }
   return res.json();
 }

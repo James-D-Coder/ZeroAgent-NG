@@ -333,6 +333,8 @@ Return strict JSON with keys:
         doc_images: list[tuple[bytes, str]],
         duplicate_photo_title: Optional[str] = None,
         has_walkthrough_video: bool = False,
+        bank_account_holder: str = "",
+        challenge_code: str = "",
     ) -> tuple[VerificationReport, str]:
         benchmark = find_benchmark(state, lga, neighborhood)
         b_min, b_max = get_price_range(benchmark, deal_type.value, bedrooms)
@@ -578,11 +580,17 @@ Return strict JSON:
 
         if has_walkthrough_video:
             score += 6
+            code_note = f" (Proof Code {challenge_code.strip()})" if challenge_code.strip() else ""
+            if challenge_code.strip():
+                score += 2
+                photo_audit.notes = (
+                    f"{photo_audit.notes} · Walkthrough proof code {challenge_code.strip()} attached.".strip(" ·")
+                )
             flags.append(
                 TrustFlag(
                     severity="green",
                     category="photo",
-                    title="Walkthrough Video Verified (≥10s)",
+                    title=f"Walkthrough Video Verified (≥10s){code_note}",
                     detail="Seller provided a property walkthrough video for buyers to inspect before visiting.",
                 )
             )
@@ -706,6 +714,55 @@ Return strict JSON:
                     action_required="Verify property address/LGA matches the uploaded title or utility document.",
                 )
             )
+
+        # Bank Account Holder Name Lock Check (catches impersonators diverting offline transfers)
+        if bank_account_holder.strip():
+            honorifics = {"mr", "mrs", "ms", "chief", "alhaji", "dr", "engr", "barr", "pastor", "rev"}
+            holder_tokens = {
+                w for w in re.split(r"\W+", bank_account_holder.lower()) if len(w) >= 2 and w not in honorifics
+            }
+            landlord_tokens = {
+                w for w in re.split(r"\W+", landlord_name.lower()) if len(w) >= 2 and w not in honorifics
+            }
+            doc_tokens = {
+                w
+                for w in re.split(r"\W+", (doc_audit.extracted_owner_name or "").lower())
+                if len(w) >= 2 and w not in honorifics
+            }
+            matches_landlord = bool(holder_tokens & landlord_tokens)
+            matches_doc = True if not doc_tokens else bool(holder_tokens & doc_tokens)
+            if matches_landlord and matches_doc:
+                score += 3
+                flags.append(
+                    TrustFlag(
+                        severity="green",
+                        category="identity",
+                        title="Payout Bank Name Matches Owner",
+                        detail=f"Bank recipient '{bank_account_holder.strip()}' aligns with verified owner identity.",
+                    )
+                )
+            else:
+                score -= 22
+                msg = (
+                    f"Bank recipient '{bank_account_holder.strip()}' does not match claimed landlord "
+                    f"'{landlord_name}' or document owner."
+                )
+                flags.append(
+                    TrustFlag(
+                        severity="red",
+                        category="identity",
+                        title="Payout Bank Name Mismatch",
+                        detail=msg,
+                    )
+                )
+                policy_violations.append(
+                    PolicyViolation(
+                        code="POL-06_BANK_HOLDER_MISMATCH",
+                        title="Payout Bank Account Holder Mismatch",
+                        detail=msg,
+                        action_required="Provide a receiving bank account belonging directly to the verified property owner.",
+                    )
+                )
 
         # Prohibited Upfront Fee Check
         desc_lower = f"{title} {description}".lower()
