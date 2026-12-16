@@ -49,11 +49,10 @@ class _SupabaseClient:
         self.url = url.rstrip("/")
         self.key = service_key.strip()
         self.bucket = bucket.strip() or "property-media"
-        self.headers = {
-            "apikey": self.key,
-            "Authorization": f"Bearer {self.key}",
-            "Content-Type": "application/json",
-        }
+        self._auth_headers: dict[str, str] = {"apikey": self.key}
+        if not self.key.startswith("sb_secret_"):
+            self._auth_headers["Authorization"] = f"Bearer {self.key}"
+        self.headers = {**self._auth_headers, "Content-Type": "application/json"}
 
     def fetch_all(self) -> list[dict]:
         resp = requests.get(
@@ -89,8 +88,7 @@ class _SupabaseClient:
         resp = requests.post(
             f"{self.url}/storage/v1/object/{self.bucket}/{object_path}",
             headers={
-                "apikey": self.key,
-                "Authorization": f"Bearer {self.key}",
+                **self._auth_headers,
                 "Content-Type": content_type,
                 "x-upsert": "true",
             },

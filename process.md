@@ -211,3 +211,10 @@
 - **Frontend Changes:**
   - `landlord/page.tsx`: Added browser metadata duration verification (`<video>.duration >= 10s`, max `25 MB`) for walkthrough video uploads in Step 3 and Fix & Re-Verify.
   - `ListingCard.tsx` & `ListingDetailModal.tsx`: Added subtle `Video` card badge, interactive **Multi-Photo Gallery Carousel + Thumbnail Strip + Video Player** in the `Overview` tab, and **`Download .txt`** + **`Print / Save PDF`** export buttons for the Direct Memorandum.
+
+---
+
+## Entry 20 — Added Support for Supabase's New `sb_secret_` API Keys
+- **Date/Time:** 2026-12-16 04:01 (+01:00)
+- **Reason:** Supabase replaced legacy `service_role` JWTs with `sb_secret_...` keys in the primary API Keys view; PostgREST rejects non-JWT `sb_secret_...` tokens if passed inside `Authorization: Bearer`.
+- **Fix Applied:** Updated `_SupabaseClient` in `backend/app/storage.py` to omit `Authorization: Bearer` for `sb_secret_...` keys (sending `apikey` only) while preserving `Authorization: Bearer` for legacy `eyJ...` `service_role` JWTs.
