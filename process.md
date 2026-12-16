@@ -270,3 +270,20 @@
 - **Date/Time:** 2026-12-16 11:20 (+01:00)
 - **Reason:** User prefers individual readable `.md` plan files grouped cleanly inside a dedicated folder rather than a single merged `IMPLEMENT.md`.
 - **Change:** Removed `IMPLEMENT.md` from project root and copied all 7 individual implementation plan files (`implementation_plan.md`, `verification_accuracy_plan.md`, `final_implementation_plan.md`, `media_supabase_memorandum_plan.md`, `seller_auth_plan.md`, `google_one_tap_plan.md`, `anti_fraud_blacklist_plan.md`) into `plans/`.
+
+---
+
+## Entry 25 — Landlord Draft Persistence, All 774 LGAs Picker & Live Verification Pipeline Streaming
+- **Date/Time:** 2026-12-16 16:17 (+01:00)
+- **Plan Approved:** `landlord_ux_upgrade_plan.md` (archived in `plans/landlord_ux_upgrade_plan.md`).
+- **Location Picker Upgrade:**
+  - Installed `naija-state-local-government` (`v1.1.2`) and added `frontend/src/lib/nigeriaLocations.ts` + `frontend/src/types/naija-state-local-government.d.ts` supporting all 36 states + `FCT Abuja` and all 774 LGAs with `resolveMatchingLga()` normalization.
+  - Replaced free-text State/LGA inputs in `frontend/src/app/landlord/page.tsx` with dependent `<select>` dropdowns.
+- **Per-Seller Draft Persistence:**
+  - Added automatic + manual draft persistence (`zeroagent_landlord_draft_v1_<seller.id>`) in `frontend/src/app/landlord/page.tsx` with `Save Draft`, `Discard Draft`, restored-draft Step 3 media reminder, and automatic clear after publish.
+- **Live NDJSON Verification Progression:**
+  - Added `on_progress` hooks in `backend/app/services/ai_engine.py` and streaming endpoints `POST /api/listings/verify-and-publish-stream` + `POST /api/listings/{listing_id}/reverify-stream` (`StreamingResponse`, `application/x-ndjson`) in `backend/app/main.py` using `asyncio.Queue` + `run_in_executor`.
+  - Added `verifyAndPublishListingStream` and `reverifyListingStream` in `frontend/src/lib/api.ts` and `<VerificationPipelinePanel />` in `frontend/src/app/landlord/page.tsx` showing live progression across blacklist → video → photos → documents → benchmarks → completion.
+- **Verification Outcomes:**
+  - `python -m unittest discover -s tests -v`: **10/10 tests passed (`OK` in 6.145s)** including `test_streaming_verification_progress_events`.
+  - Frontend `tsc --noEmit`, `npm run lint` (0 errors, 4 pre-existing `<img>` warnings), and `npm run build` passed across `/`, `/admin`, `/impact`, `/landlord`, and `/list-property`.

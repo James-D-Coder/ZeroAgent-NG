@@ -7,7 +7,7 @@ import json
 import logging
 import os
 import re
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from PIL import Image
 
@@ -335,6 +335,7 @@ Return strict JSON with keys:
         has_walkthrough_video: bool = False,
         bank_account_holder: str = "",
         challenge_code: str = "",
+        on_progress: Optional[Callable[[str, str, int], None]] = None,
     ) -> tuple[VerificationReport, str]:
         benchmark = find_benchmark(state, lga, neighborhood)
         b_min, b_max = get_price_range(benchmark, deal_type.value, bedrooms)
@@ -415,6 +416,12 @@ Return strict JSON:
 - repair_cost_ngn (integer)
 - repair_checklist (list of short strings)
 """
+        if on_progress:
+            on_progress(
+                "photos",
+                f"Auditing {len(valid_prop_images) or 'property'} image(s) with Vision AI (authenticity & wall warnings)...",
+                52,
+            )
         ai_audit = self._call_gemini_json(gemini_prompt, labeled_images=labeled_images)
 
         if ai_audit:
@@ -615,6 +622,12 @@ Return strict JSON:
             )
 
         # Layer 3: Anti-Checkbox-Gaming Document Verification
+        if on_progress:
+            on_progress(
+                "documents",
+                "Checking ownership documents, OCR match & payout bank holder lock...",
+                76,
+            )
         if not has_real_doc_evidence:
             score -= 15
             msg = "No ownership document scan or reference ID was provided—checkboxes alone cannot verify ownership."
@@ -786,6 +799,12 @@ Return strict JSON:
             )
 
         # Pricing Anomaly & Coaching
+        if on_progress:
+            on_progress(
+                "pricing",
+                f"Comparing asking price against {benchmark['neighborhood']} benchmark & flood risk...",
+                92,
+            )
         if variance_pct <= -60 and not is_distress_or_scrap and not doc_audit.name_matches_landlord:
             assessment = "Suspicious Bait Price"
             score -= 20

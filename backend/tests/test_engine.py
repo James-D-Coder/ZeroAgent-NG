@@ -1,4 +1,6 @@
+import asyncio
 import io
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -431,6 +433,78 @@ class TestVeriShelterBackend(unittest.TestCase):
                 with self.assertRaises(HTTPException) as seller_gate:
                     app_main.get_current_seller(f"Bearer {buyer_auth.access_token}")
                 self.assertEqual(seller_gate.exception.status_code, 401)
+
+    def test_streaming_verification_progress_events(self) -> None:
+        stages: list[tuple[str, int]] = []
+        self.ai.verify_listing(
+            title="Direct 2-Bed Flat in Enugu",
+            description="Clean flat directly from owner in Independence Layout, Enugu.",
+            state="Enugu",
+            lga="Enugu North",
+            neighborhood="Independence Layout",
+            deal_type=DealType.RENT,
+            property_type="2-Bedroom Flat",
+            bedrooms=2,
+            price_ngn=600000,
+            landlord_name="Chief Nnamdi Okafor",
+            submitted_doc_types=["PHED / IKEDC Utility Bill"],
+            document_text_or_notes="Bill ref 991122 | Chief Nnamdi Okafor",
+            is_distress_or_scrap=False,
+            property_images=[],
+            doc_images=[],
+            on_progress=lambda stage, _label, pct: stages.append((stage, pct)),
+        )
+        self.assertEqual([s for s, _ in stages], ["photos", "documents", "pricing"])
+        self.assertEqual([p for _, p in stages], sorted(p for _, p in stages))
+
+        async def collect_stream() -> list[dict]:
+            demo_auth = app_main.login_seller(
+                SellerLoginRequest(email=DEMO_SELLER_EMAIL, password=DEMO_SELLER_PASSWORD)
+            )
+            resp = await app_main.verify_and_publish_listing_stream(
+                title="Streamed Verified Plot",
+                description="Clean dry plot in Enugu North with Survey Plan.",
+                pidgin_summary="",
+                state="Enugu",
+                lga="Enugu North",
+                neighborhood="Independence Layout",
+                deal_type=DealType.BUY_LAND,
+                property_type="Residential Land",
+                bedrooms=0,
+                land_size_sqm=600,
+                price_ngn=2500000,
+                landlord_name=demo_auth.seller.full_name,
+                landlord_phone=demo_auth.seller.phone,
+                is_distress_or_scrap=False,
+                amenities_json="[]",
+                submitted_doc_types_json='["Registered Survey Plan"]',
+                document_text_or_notes="Demo Landlord | Survey Plan EN/2026/001",
+                challenge_code="",
+                bank_name="",
+                bank_account_number="",
+                bank_account_holder="",
+                owner_id_number="",
+                property_photos=[],
+                document_photos=[],
+                walkthrough_video=None,
+                current_seller=demo_auth.seller,
+            )
+            chunks: list[str] = []
+            async for part in resp.body_iterator:
+                chunks.append(part.decode("utf-8") if isinstance(part, bytes) else str(part))
+            return [json.loads(line) for line in "".join(chunks).splitlines() if line.strip()]
+
+        with patch.object(app_main, "store", self.store):
+            events = asyncio.run(collect_stream())
+        event_stages = [e["stage"] for e in events]
+        self.assertIn("blacklist", event_stages)
+        self.assertIn("video", event_stages)
+        self.assertIn("photos", event_stages)
+        self.assertIn("documents", event_stages)
+        self.assertIn("pricing", event_stages)
+        self.assertEqual(event_stages[-1], "complete")
+        self.assertEqual(events[-1]["percent"], 100)
+        self.assertEqual(events[-1]["listing"]["lga"], "Enugu North")
 
 
 if __name__ == "__main__":

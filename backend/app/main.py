@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import json
@@ -9,11 +10,12 @@ import os
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.data.nigeria_benchmarks import AREA_BENCHMARKS
@@ -373,40 +375,47 @@ def search_listings(req: SearchRequest) -> SearchResponse:
     )
 
 
-@app.post("/api/listings/verify-and-publish", response_model=Listing)
-async def verify_and_publish_listing(
-    title: str = Form(...),
-    description: str = Form(...),
-    pidgin_summary: str = Form(""),
-    state: str = Form(...),
-    lga: str = Form(...),
-    neighborhood: str = Form(...),
-    deal_type: DealType = Form(...),
-    property_type: str = Form("Self-Contained"),
-    bedrooms: int = Form(1),
-    land_size_sqm: Optional[int] = Form(None),
-    price_ngn: int = Form(...),
-    landlord_name: str = Form(...),
-    landlord_phone: str = Form(...),
-    is_distress_or_scrap: bool = Form(False),
-    amenities_json: str = Form("[]"),
-    submitted_doc_types_json: str = Form("[]"),
-    document_text_or_notes: str = Form(""),
-    challenge_code: str = Form(""),
-    bank_name: str = Form(""),
-    bank_account_number: str = Form(""),
-    bank_account_holder: str = Form(""),
-    owner_id_number: str = Form(""),
-    property_photos: list[UploadFile] = File(default=[]),
-    document_photos: list[UploadFile] = File(default=[]),
-    walkthrough_video: Optional[UploadFile] = File(default=None),
-    current_seller: SellerProfile = Depends(get_current_seller),
+async def _execute_verify_and_publish(
+    *,
+    title: str,
+    description: str,
+    pidgin_summary: str,
+    state: str,
+    lga: str,
+    neighborhood: str,
+    deal_type: DealType,
+    property_type: str,
+    bedrooms: int,
+    land_size_sqm: Optional[int],
+    price_ngn: int,
+    landlord_name: str,
+    landlord_phone: str,
+    is_distress_or_scrap: bool,
+    amenities_json: str,
+    submitted_doc_types_json: str,
+    document_text_or_notes: str,
+    challenge_code: str,
+    bank_name: str,
+    bank_account_number: str,
+    bank_account_holder: str,
+    owner_id_number: str,
+    property_photos: list[UploadFile],
+    document_photos: list[UploadFile],
+    walkthrough_video: Optional[UploadFile],
+    current_seller: SellerProfile,
+    emit: Optional[Callable[[str, str, int], None]] = None,
 ) -> Listing:
     if current_seller.account_status == "suspended_review":
         raise HTTPException(
             status_code=403,
             detail="Your account is currently suspended under anti-fraud review and cannot publish new listings.",
         )
+
+    def _notify(stage: str, label: str, percent: int) -> None:
+        if emit:
+            emit(stage, label, percent)
+
+    _notify("blacklist", "Securing uploads & checking anti-fraud blacklist...", 15)
 
     bank_clean = "".join(ch for ch in bank_account_number if ch.isdigit())
     bank_hash = hash_sensitive_identifier("bank_account", f"{bank_name}:{bank_clean}") if bank_clean else ""
@@ -441,11 +450,14 @@ async def verify_and_publish_listing(
 
     video_url: Optional[str] = None
     if walkthrough_video and walkthrough_video.filename:
+        _notify("video", "Verifying walkthrough video & proof code (ZA-XXXX)...", 34)
         vid_bytes = await walkthrough_video.read()
         if vid_bytes:
             if len(vid_bytes) > 25 * 1024 * 1024:
                 raise HTTPException(status_code=413, detail="Walkthrough video must be 25 MB or smaller.")
             video_url = store.save_upload(vid_bytes, walkthrough_video.filename, folder="videos")
+    else:
+        _notify("video", "Walkthrough video optional (using image & document checks)...", 34)
 
     if not saved_urls:
         if deal_type == DealType.BUY_LAND:
@@ -475,26 +487,31 @@ async def verify_and_publish_listing(
         )
 
     dup_title = store.find_duplicate_photo(photo_hashes)
-    report, visibility = ai_engine.verify_listing(
-        title=title,
-        description=description,
-        state=state,
-        lga=lga,
-        neighborhood=neighborhood,
-        deal_type=deal_type,
-        property_type=property_type,
-        bedrooms=bedrooms,
-        price_ngn=price_ngn,
-        landlord_name=landlord_name,
-        submitted_doc_types=doc_types,
-        document_text_or_notes=document_text_or_notes,
-        is_distress_or_scrap=is_distress_or_scrap,
-        property_images=prop_img_tuples,
-        doc_images=doc_img_tuples,
-        duplicate_photo_title=dup_title,
-        has_walkthrough_video=bool(video_url),
-        bank_account_holder=bank_account_holder,
-        challenge_code=challenge_code,
+    loop = asyncio.get_running_loop()
+    report, visibility = await loop.run_in_executor(
+        None,
+        lambda: ai_engine.verify_listing(
+            title=title,
+            description=description,
+            state=state,
+            lga=lga,
+            neighborhood=neighborhood,
+            deal_type=deal_type,
+            property_type=property_type,
+            bedrooms=bedrooms,
+            price_ngn=price_ngn,
+            landlord_name=landlord_name,
+            submitted_doc_types=doc_types,
+            document_text_or_notes=document_text_or_notes,
+            is_distress_or_scrap=is_distress_or_scrap,
+            property_images=prop_img_tuples,
+            doc_images=doc_img_tuples,
+            duplicate_photo_title=dup_title,
+            has_walkthrough_video=bool(video_url),
+            bank_account_holder=bank_account_holder,
+            challenge_code=challenge_code,
+            on_progress=_notify,
+        ),
     )
 
     seller_rec = store.get_seller_by_id(current_seller.id)
@@ -555,19 +572,188 @@ async def verify_and_publish_listing(
     return store.add_listing(listing)
 
 
-@app.post("/api/listings/{listing_id}/reverify", response_model=Listing)
-async def reverify_listing(
-    listing_id: str,
-    title: Optional[str] = Form(None),
-    description: Optional[str] = Form(None),
-    price_ngn: Optional[int] = Form(None),
-    submitted_doc_types_json: Optional[str] = Form(None),
+def _stream_pipeline(coro_factory):
+    async def event_generator():
+        queue: asyncio.Queue[Optional[dict]] = asyncio.Queue()
+        loop = asyncio.get_running_loop()
+
+        def thread_safe_emit(stage: str, label: str, percent: int) -> None:
+            loop.call_soon_threadsafe(
+                queue.put_nowait,
+                {"stage": stage, "label": label, "percent": percent},
+            )
+
+        async def runner():
+            try:
+                created = await coro_factory(thread_safe_emit)
+                await queue.put(
+                    {
+                        "stage": "complete",
+                        "label": "Completed — Verification report ready!",
+                        "percent": 100,
+                        "listing": created.model_dump(mode="json"),
+                    }
+                )
+            except HTTPException as exc:
+                await queue.put({"stage": "error", "detail": str(exc.detail), "percent": 100})
+            except Exception as exc:
+                await queue.put({"stage": "error", "detail": str(exc), "percent": 100})
+            finally:
+                await queue.put(None)
+
+        task = asyncio.create_task(runner())
+        try:
+            while True:
+                item = await queue.get()
+                if item is None:
+                    break
+                yield (json.dumps(item) + "\n").encode("utf-8")
+        finally:
+            if not task.done():
+                task.cancel()
+
+    return StreamingResponse(event_generator(), media_type="application/x-ndjson")
+
+
+@app.post("/api/listings/verify-and-publish", response_model=Listing)
+async def verify_and_publish_listing(
+    title: str = Form(...),
+    description: str = Form(...),
+    pidgin_summary: str = Form(""),
+    state: str = Form(...),
+    lga: str = Form(...),
+    neighborhood: str = Form(...),
+    deal_type: DealType = Form(...),
+    property_type: str = Form("Self-Contained"),
+    bedrooms: int = Form(1),
+    land_size_sqm: Optional[int] = Form(None),
+    price_ngn: int = Form(...),
+    landlord_name: str = Form(...),
+    landlord_phone: str = Form(...),
+    is_distress_or_scrap: bool = Form(False),
+    amenities_json: str = Form("[]"),
+    submitted_doc_types_json: str = Form("[]"),
     document_text_or_notes: str = Form(""),
+    challenge_code: str = Form(""),
+    bank_name: str = Form(""),
+    bank_account_number: str = Form(""),
+    bank_account_holder: str = Form(""),
+    owner_id_number: str = Form(""),
     property_photos: list[UploadFile] = File(default=[]),
     document_photos: list[UploadFile] = File(default=[]),
     walkthrough_video: Optional[UploadFile] = File(default=None),
     current_seller: SellerProfile = Depends(get_current_seller),
 ) -> Listing:
+    return await _execute_verify_and_publish(
+        title=title,
+        description=description,
+        pidgin_summary=pidgin_summary,
+        state=state,
+        lga=lga,
+        neighborhood=neighborhood,
+        deal_type=deal_type,
+        property_type=property_type,
+        bedrooms=bedrooms,
+        land_size_sqm=land_size_sqm,
+        price_ngn=price_ngn,
+        landlord_name=landlord_name,
+        landlord_phone=landlord_phone,
+        is_distress_or_scrap=is_distress_or_scrap,
+        amenities_json=amenities_json,
+        submitted_doc_types_json=submitted_doc_types_json,
+        document_text_or_notes=document_text_or_notes,
+        challenge_code=challenge_code,
+        bank_name=bank_name,
+        bank_account_number=bank_account_number,
+        bank_account_holder=bank_account_holder,
+        owner_id_number=owner_id_number,
+        property_photos=property_photos,
+        document_photos=document_photos,
+        walkthrough_video=walkthrough_video,
+        current_seller=current_seller,
+    )
+
+
+@app.post("/api/listings/verify-and-publish-stream")
+async def verify_and_publish_listing_stream(
+    title: str = Form(...),
+    description: str = Form(...),
+    pidgin_summary: str = Form(""),
+    state: str = Form(...),
+    lga: str = Form(...),
+    neighborhood: str = Form(...),
+    deal_type: DealType = Form(...),
+    property_type: str = Form("Self-Contained"),
+    bedrooms: int = Form(1),
+    land_size_sqm: Optional[int] = Form(None),
+    price_ngn: int = Form(...),
+    landlord_name: str = Form(...),
+    landlord_phone: str = Form(...),
+    is_distress_or_scrap: bool = Form(False),
+    amenities_json: str = Form("[]"),
+    submitted_doc_types_json: str = Form("[]"),
+    document_text_or_notes: str = Form(""),
+    challenge_code: str = Form(""),
+    bank_name: str = Form(""),
+    bank_account_number: str = Form(""),
+    bank_account_holder: str = Form(""),
+    owner_id_number: str = Form(""),
+    property_photos: list[UploadFile] = File(default=[]),
+    document_photos: list[UploadFile] = File(default=[]),
+    walkthrough_video: Optional[UploadFile] = File(default=None),
+    current_seller: SellerProfile = Depends(get_current_seller),
+):
+    return _stream_pipeline(
+        lambda emit: _execute_verify_and_publish(
+            title=title,
+            description=description,
+            pidgin_summary=pidgin_summary,
+            state=state,
+            lga=lga,
+            neighborhood=neighborhood,
+            deal_type=deal_type,
+            property_type=property_type,
+            bedrooms=bedrooms,
+            land_size_sqm=land_size_sqm,
+            price_ngn=price_ngn,
+            landlord_name=landlord_name,
+            landlord_phone=landlord_phone,
+            is_distress_or_scrap=is_distress_or_scrap,
+            amenities_json=amenities_json,
+            submitted_doc_types_json=submitted_doc_types_json,
+            document_text_or_notes=document_text_or_notes,
+            challenge_code=challenge_code,
+            bank_name=bank_name,
+            bank_account_number=bank_account_number,
+            bank_account_holder=bank_account_holder,
+            owner_id_number=owner_id_number,
+            property_photos=property_photos,
+            document_photos=document_photos,
+            walkthrough_video=walkthrough_video,
+            current_seller=current_seller,
+            emit=emit,
+        )
+    )
+
+
+async def _execute_reverify(
+    *,
+    listing_id: str,
+    title: Optional[str],
+    description: Optional[str],
+    price_ngn: Optional[int],
+    submitted_doc_types_json: Optional[str],
+    document_text_or_notes: str,
+    property_photos: list[UploadFile],
+    document_photos: list[UploadFile],
+    walkthrough_video: Optional[UploadFile],
+    current_seller: SellerProfile,
+    emit: Optional[Callable[[str, str, int], None]] = None,
+) -> Listing:
+    def _notify(stage: str, label: str, percent: int) -> None:
+        if emit:
+            emit(stage, label, percent)
+
     existing = store.get_by_id(listing_id)
     if not existing:
         raise HTTPException(status_code=404, detail="Listing not found")
@@ -577,6 +763,8 @@ async def reverify_listing(
             status_code=403,
             detail="Account is suspended pending anti-fraud review and cannot publish listings.",
         )
+
+    _notify("blacklist", "Re-checking anti-fraud blacklist & updated media...", 15)
 
     new_title = (title or existing.title).strip()
     new_desc = (description or existing.description).strip()
@@ -615,11 +803,14 @@ async def reverify_listing(
 
     video_url = existing.video_url
     if walkthrough_video and walkthrough_video.filename:
+        _notify("video", "Verifying updated walkthrough video...", 34)
         vid_bytes = await walkthrough_video.read()
         if vid_bytes:
             if len(vid_bytes) > 25 * 1024 * 1024:
                 raise HTTPException(status_code=413, detail="Walkthrough video must be 25 MB or smaller.")
             video_url = store.save_upload(vid_bytes, walkthrough_video.filename, folder="videos")
+    else:
+        _notify("video", "Checking existing walkthrough video status...", 34)
 
     bl_hit = store.check_blacklist(
         email=current_seller.email,
@@ -639,26 +830,31 @@ async def reverify_listing(
         )
 
     dup_title = store.find_duplicate_photo(photo_hashes, exclude_listing_id=existing.id)
-    report, visibility = ai_engine.verify_listing(
-        title=new_title,
-        description=new_desc,
-        state=existing.state,
-        lga=existing.lga,
-        neighborhood=existing.neighborhood,
-        deal_type=existing.deal_type,
-        property_type=existing.property_type,
-        bedrooms=existing.bedrooms,
-        price_ngn=new_price,
-        landlord_name=existing.landlord_name,
-        submitted_doc_types=doc_types,
-        document_text_or_notes=document_text_or_notes,
-        is_distress_or_scrap=existing.is_distress_or_scrap,
-        property_images=prop_img_tuples,
-        doc_images=doc_img_tuples,
-        duplicate_photo_title=dup_title,
-        has_walkthrough_video=bool(video_url),
-        bank_account_holder=existing.bank_account_holder or "",
-        challenge_code=existing.challenge_code or "",
+    loop = asyncio.get_running_loop()
+    report, visibility = await loop.run_in_executor(
+        None,
+        lambda: ai_engine.verify_listing(
+            title=new_title,
+            description=new_desc,
+            state=existing.state,
+            lga=existing.lga,
+            neighborhood=existing.neighborhood,
+            deal_type=existing.deal_type,
+            property_type=existing.property_type,
+            bedrooms=existing.bedrooms,
+            price_ngn=new_price,
+            landlord_name=existing.landlord_name,
+            submitted_doc_types=doc_types,
+            document_text_or_notes=document_text_or_notes,
+            is_distress_or_scrap=existing.is_distress_or_scrap,
+            property_images=prop_img_tuples,
+            doc_images=doc_img_tuples,
+            duplicate_photo_title=dup_title,
+            has_walkthrough_video=bool(video_url),
+            bank_account_holder=existing.bank_account_holder or "",
+            challenge_code=existing.challenge_code or "",
+            on_progress=_notify,
+        ),
     )
 
     updated = existing.model_copy(
@@ -675,6 +871,63 @@ async def reverify_listing(
     )
     saved = store.replace_listing(updated)
     return saved or updated
+
+
+@app.post("/api/listings/{listing_id}/reverify", response_model=Listing)
+async def reverify_listing(
+    listing_id: str,
+    title: Optional[str] = Form(None),
+    description: Optional[str] = Form(None),
+    price_ngn: Optional[int] = Form(None),
+    submitted_doc_types_json: Optional[str] = Form(None),
+    document_text_or_notes: str = Form(""),
+    property_photos: list[UploadFile] = File(default=[]),
+    document_photos: list[UploadFile] = File(default=[]),
+    walkthrough_video: Optional[UploadFile] = File(default=None),
+    current_seller: SellerProfile = Depends(get_current_seller),
+) -> Listing:
+    return await _execute_reverify(
+        listing_id=listing_id,
+        title=title,
+        description=description,
+        price_ngn=price_ngn,
+        submitted_doc_types_json=submitted_doc_types_json,
+        document_text_or_notes=document_text_or_notes,
+        property_photos=property_photos,
+        document_photos=document_photos,
+        walkthrough_video=walkthrough_video,
+        current_seller=current_seller,
+    )
+
+
+@app.post("/api/listings/{listing_id}/reverify-stream")
+async def reverify_listing_stream(
+    listing_id: str,
+    title: Optional[str] = Form(None),
+    description: Optional[str] = Form(None),
+    price_ngn: Optional[int] = Form(None),
+    submitted_doc_types_json: Optional[str] = Form(None),
+    document_text_or_notes: str = Form(""),
+    property_photos: list[UploadFile] = File(default=[]),
+    document_photos: list[UploadFile] = File(default=[]),
+    walkthrough_video: Optional[UploadFile] = File(default=None),
+    current_seller: SellerProfile = Depends(get_current_seller),
+):
+    return _stream_pipeline(
+        lambda emit: _execute_reverify(
+            listing_id=listing_id,
+            title=title,
+            description=description,
+            price_ngn=price_ngn,
+            submitted_doc_types_json=submitted_doc_types_json,
+            document_text_or_notes=document_text_or_notes,
+            property_photos=property_photos,
+            document_photos=document_photos,
+            walkthrough_video=walkthrough_video,
+            current_seller=current_seller,
+            emit=emit,
+        )
+    )
 
 
 @app.post("/api/agreements/generate", response_model=AgreementResponse)

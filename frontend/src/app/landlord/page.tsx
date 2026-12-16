@@ -10,14 +10,17 @@ import {
   Camera,
   CheckCircle2,
   ChevronDown,
+  Clock,
   Eye,
   EyeOff,
   KeyRound,
+  Loader2,
   LogOut,
   Mic,
   MicOff,
   Plus,
   RefreshCw,
+  Save,
   ShieldAlert,
   ShieldCheck,
   Trash2,
@@ -38,10 +41,16 @@ import {
   getStoredSellerToken,
   loginSeller,
   registerSeller,
-  reverifyListing,
+  reverifyListingStream,
   updateListingStatus,
-  verifyAndPublishListing,
+  verifyAndPublishListingStream,
+  type VerificationProgressEvent,
 } from "@/lib/api";
+import {
+  ALL_NIGERIAN_STATES,
+  getLgasForState,
+  resolveMatchingLga,
+} from "@/lib/nigeriaLocations";
 import type { DealType, DraftAnalysisResponse, Listing, SellerProfile } from "@/lib/types";
 
 interface DemoPreset {
@@ -117,24 +126,89 @@ const DOC_OPTIONS = [
   "Family/Community Excision",
 ];
 
-const NIGERIA_STATE_SUGGESTIONS = [
-  "Cross River",
-  "Lagos",
-  "FCT Abuja",
-  "Rivers",
-  "Enugu",
-  "Ogun",
-  "Oyo",
-  "Akwa Ibom",
-  "Anambra",
-  "Delta",
-  "Edo",
-  "Imo",
-  "Kaduna",
-  "Kano",
-  "Abia",
-  "Plateau",
+const PIPELINE_STAGES: Array<{ id: VerificationProgressEvent["stage"]; title: string }> = [
+  { id: "blacklist", title: "Security & blacklist check" },
+  { id: "video", title: "Walkthrough video & proof code" },
+  { id: "photos", title: "Vision AI property photo scan" },
+  { id: "documents", title: "Ownership docs & bank holder lock" },
+  { id: "pricing", title: "LGA price benchmark & flood zone" },
 ];
+
+const DRAFT_KEY_PREFIX = "zeroagent_landlord_draft_v1_";
+
+interface SavedLandlordDraft {
+  step: 1 | 2 | 3;
+  rawInput: string;
+  title: string;
+  description: string;
+  pidginSummary: string;
+  state: string;
+  lga: string;
+  neighborhood: string;
+  dealType: DealType;
+  propertyType: string;
+  bedrooms: number;
+  priceNgn: number;
+  isScrap: boolean;
+  amenities: string[];
+  landlordName: string;
+  landlordPhone: string;
+  selectedDocs: string[];
+  docNotes: string;
+  bankName: string;
+  bankAccountHolder: string;
+  updatedAt: string;
+}
+
+function VerificationPipelinePanel({ progress }: { progress: VerificationProgressEvent }) {
+  const order = PIPELINE_STAGES.map((s) => s.id);
+  const currentIdx = progress.stage === "complete" ? order.length : order.indexOf(progress.stage);
+
+  return (
+    <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4 space-y-3">
+      <div className="flex items-center justify-between gap-2 text-xs">
+        <span className="font-bold text-slate-900 flex items-center gap-2">
+          <Loader2 className="w-4 h-4 text-[#0b4f3a] animate-spin" />
+          {progress.label || "Running ZeroAgent verification checks..."}
+        </span>
+        <span className="font-mono font-bold text-[#0b4f3a]">{progress.percent}%</span>
+      </div>
+      <div className="h-2 rounded-full bg-white border border-emerald-200 overflow-hidden">
+        <div
+          className="h-full bg-[#0b4f3a] transition-all duration-300"
+          style={{ width: `${Math.min(100, Math.max(8, progress.percent))}%` }}
+        />
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]">
+        {PIPELINE_STAGES.map((st, idx) => {
+          const done = idx < currentIdx || progress.stage === "complete";
+          const active = idx === currentIdx && progress.stage !== "complete";
+          return (
+            <div
+              key={st.id}
+              className={`flex items-center gap-1.5 px-2 py-1 rounded-lg ${
+                active
+                  ? "bg-white border border-emerald-200 font-semibold text-slate-900"
+                  : done
+                  ? "text-[#047857] font-medium"
+                  : "text-slate-400"
+              }`}
+            >
+              {done ? (
+                <CheckCircle2 className="w-3.5 h-3.5 text-[#047857] shrink-0" />
+              ) : active ? (
+                <Loader2 className="w-3.5 h-3.5 text-[#0b4f3a] animate-spin shrink-0" />
+              ) : (
+                <Clock className="w-3.5 h-3.5 text-slate-300 shrink-0" />
+              )}
+              <span>{st.title}</span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 export default function LandlordPortalPage() {
   const [portalTab, setPortalTab] = useState<"manage" | "upload">("manage");
@@ -208,6 +282,11 @@ export default function LandlordPortalPage() {
   const [ownerIdNumber, setOwnerIdNumber] = useState("");
 
   const [submitting, setSubmitting] = useState(false);
+  const [publishProgress, setPublishProgress] = useState<VerificationProgressEvent | null>(null);
+  const [reverifyProgress, setReverifyProgress] = useState<VerificationProgressEvent | null>(null);
+  const [hydratedSellerId, setHydratedSellerId] = useState<string | null>(null);
+  const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
+  const [restoredDraftNotice, setRestoredDraftNotice] = useState(false);
   const [published, setPublished] = useState<Listing | null>(null);
   const [errorMsg, setErrorMsg] = useState("");
 
@@ -236,10 +315,51 @@ export default function LandlordPortalPage() {
         if (!active) return;
         setSeller(profile);
         setMyListings(listings);
-        setLandlordName((prev) => prev || profile.full_name);
-        setLandlordPhone((prev) => prev || profile.phone);
-        setBankName((prev) => prev || profile.bank_name || "");
-        setBankAccountHolder((prev) => prev || profile.bank_account_holder || profile.full_name);
+
+        let restored = false;
+        try {
+          const rawDraft = localStorage.getItem(`${DRAFT_KEY_PREFIX}${profile.id}`);
+          if (rawDraft) {
+            const d = JSON.parse(rawDraft) as SavedLandlordDraft;
+            setStep(d.step || 1);
+            setRawInput(d.rawInput || "");
+            setTitle(d.title || "");
+            setDescription(d.description || "");
+            setPidginSummary(d.pidginSummary || "");
+            const nextState = d.state || "Cross River";
+            setState(nextState);
+            setLga(resolveMatchingLga(nextState, d.lga || "Calabar Municipal"));
+            setNeighborhood(d.neighborhood || "Ikot Ansa / Eight Miles");
+            setDealType(d.dealType || "rent_to_fix");
+            setPropertyType(d.propertyType || "Self-Contained / Mini-Flat");
+            setBedrooms(d.bedrooms ?? 1);
+            setPriceNgn(d.priceNgn || 180000);
+            setIsScrap(Boolean(d.isScrap));
+            setAmenities(d.amenities || []);
+            setLandlordName(d.landlordName || profile.full_name);
+            setLandlordPhone(d.landlordPhone || profile.phone);
+            setSelectedDocs(d.selectedDocs || ["NIN Slip", "PHED / IKEDC Utility Bill"]);
+            setDocNotes(d.docNotes || "");
+            setBankName(d.bankName || profile.bank_name || "");
+            setBankAccountHolder(
+              d.bankAccountHolder || profile.bank_account_holder || profile.full_name
+            );
+            setDraftSavedAt(d.updatedAt || null);
+            setRestoredDraftNotice(Boolean(d.rawInput || d.title));
+            restored = true;
+          }
+        } catch {
+          // Ignore malformed draft
+        }
+
+        if (!restored) {
+          setLandlordName((prev) => prev || profile.full_name);
+          setLandlordPhone((prev) => prev || profile.phone);
+          setBankName((prev) => prev || profile.bank_name || "");
+          setBankAccountHolder((prev) => prev || profile.bank_account_holder || profile.full_name);
+        }
+        setHydratedSellerId(profile.id);
+
         if (challenge?.challenge_code) {
           setChallengeCode((prev) => prev || challenge.challenge_code);
         }
@@ -260,6 +380,105 @@ export default function LandlordPortalPage() {
       active = false;
     };
   }, [refreshNonce]);
+
+  const persistDraftNow = (sellerId: string) => {
+    if (!rawInput.trim() && !title.trim() && !description.trim()) return;
+    const nowLabel = new Date().toLocaleTimeString("en-NG", {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    const payload: SavedLandlordDraft = {
+      step,
+      rawInput,
+      title,
+      description,
+      pidginSummary,
+      state,
+      lga,
+      neighborhood,
+      dealType,
+      propertyType,
+      bedrooms,
+      priceNgn,
+      isScrap,
+      amenities,
+      landlordName,
+      landlordPhone,
+      selectedDocs,
+      docNotes,
+      bankName,
+      bankAccountHolder,
+      updatedAt: nowLabel,
+    };
+    try {
+      localStorage.setItem(`${DRAFT_KEY_PREFIX}${sellerId}`, JSON.stringify(payload));
+      setDraftSavedAt(nowLabel);
+    } catch {
+      // Ignore quota errors
+    }
+  };
+
+  useEffect(() => {
+    if (!seller || hydratedSellerId !== seller.id || published) return;
+    if (!rawInput.trim() && !title.trim() && !description.trim()) return;
+    const timer = setTimeout(() => {
+      persistDraftNow(seller.id);
+    }, 350);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    seller,
+    hydratedSellerId,
+    published,
+    step,
+    rawInput,
+    title,
+    description,
+    pidginSummary,
+    state,
+    lga,
+    neighborhood,
+    dealType,
+    propertyType,
+    bedrooms,
+    priceNgn,
+    isScrap,
+    amenities,
+    landlordName,
+    landlordPhone,
+    selectedDocs,
+    docNotes,
+    bankName,
+    bankAccountHolder,
+  ]);
+
+  const clearSavedDraft = () => {
+    if (seller) {
+      try {
+        localStorage.removeItem(`${DRAFT_KEY_PREFIX}${seller.id}`);
+      } catch {
+        // Ignore
+      }
+    }
+    setStep(1);
+    setRawInput("");
+    setTitle("");
+    setDescription("");
+    setPidginSummary("");
+    setState("Cross River");
+    setLga("Calabar Municipal");
+    setNeighborhood("Ikot Ansa / Eight Miles");
+    setDealType("rent_to_fix");
+    setPropertyType("Self-Contained / Mini-Flat");
+    setBedrooms(1);
+    setPriceNgn(180000);
+    setIsScrap(false);
+    setAmenities([]);
+    setDocNotes("");
+    setDraft(null);
+    setDraftSavedAt(null);
+    setRestoredDraftNotice(false);
+  };
 
   const applyAuthenticatedSeller = (profile: SellerProfile) => {
     setSeller(profile);
@@ -397,6 +616,11 @@ export default function LandlordPortalPage() {
   const handleReverifySubmit = async (item: Listing) => {
     setReverifyBusy(true);
     setManageNotice("");
+    setReverifyProgress({
+      stage: "blacklist",
+      label: "Preparing updated files for re-verification...",
+      percent: 10,
+    });
     try {
       const fd = new FormData();
       fd.append("price_ngn", String(fixPrice || item.price_ngn));
@@ -405,7 +629,9 @@ export default function LandlordPortalPage() {
       for (const f of fixDocPhotos) fd.append("document_photos", f);
       if (fixVideo) fd.append("walkthrough_video", fixVideo);
 
-      const updated = await reverifyListing(item.id, fd);
+      const updated = await reverifyListingStream(item.id, fd, (ev) => {
+        setReverifyProgress(ev);
+      });
       setMyListings((prev) => prev.map((x) => (x.id === item.id ? updated : x)));
       if (updated.visibility === "public") {
         setFixingId(null);
@@ -419,6 +645,7 @@ export default function LandlordPortalPage() {
       setManageNotice(err instanceof Error ? err.message : "Re-verification failed");
     } finally {
       setReverifyBusy(false);
+      setReverifyProgress(null);
     }
   };
 
@@ -429,7 +656,7 @@ export default function LandlordPortalPage() {
     setSelectedDocs(preset.docTypes);
     setDocNotes(preset.docNotes);
     setState(preset.state);
-    setLga(preset.lga);
+    setLga(resolveMatchingLga(preset.state, preset.lga));
     setNeighborhood(preset.neighborhood);
     setDealType(preset.dealType);
     setPriceNgn(preset.price);
@@ -497,7 +724,7 @@ export default function LandlordPortalPage() {
       setDescription(res.clean_description);
       setPidginSummary(res.pidgin_summary);
       setState(res.detected_state);
-      setLga(res.detected_lga);
+      setLga(resolveMatchingLga(res.detected_state, res.detected_lga));
       setNeighborhood(res.detected_neighborhood);
       setDealType(res.detected_deal_type);
       setPropertyType(res.detected_property_type);
@@ -525,6 +752,11 @@ export default function LandlordPortalPage() {
     }
     setSubmitting(true);
     setErrorMsg("");
+    setPublishProgress({
+      stage: "blacklist",
+      label: "Uploading media & starting verification pipeline...",
+      percent: 10,
+    });
     try {
       const fd = new FormData();
       fd.append("title", title);
@@ -553,13 +785,25 @@ export default function LandlordPortalPage() {
       for (const file of docPhotos) fd.append("document_photos", file);
       if (walkthroughVideo) fd.append("walkthrough_video", walkthroughVideo);
 
-      const created = await verifyAndPublishListing(fd);
+      const created = await verifyAndPublishListingStream(fd, (ev) => {
+        setPublishProgress(ev);
+      });
       setPublished(created);
+      if (seller) {
+        try {
+          localStorage.removeItem(`${DRAFT_KEY_PREFIX}${seller.id}`);
+        } catch {
+          // Ignore
+        }
+      }
+      setDraftSavedAt(null);
+      setRestoredDraftNotice(false);
       setRefreshNonce((n) => n + 1);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Verification failed");
     } finally {
       setSubmitting(false);
+      setPublishProgress(null);
     }
   };
 
@@ -1181,6 +1425,9 @@ export default function LandlordPortalPage() {
                             }
                           />
                         </label>
+                        {reverifyBusy && reverifyProgress && (
+                          <VerificationPipelinePanel progress={reverifyProgress} />
+                        )}
                         <div className="flex justify-end">
                           <button
                             type="button"
@@ -1188,7 +1435,15 @@ export default function LandlordPortalPage() {
                             onClick={() => handleReverifySubmit(item)}
                             className="rounded-lg bg-[#0b4f3a] hover:bg-[#083d2d] text-white px-4 py-2 font-semibold cursor-pointer disabled:opacity-60"
                           >
-                            {reverifyBusy ? "Re-Verifying..." : "Submit & Re-Verify Now"}
+                            {reverifyBusy
+                              ? reverifyProgress?.stage === "video"
+                                ? "Checking Video..."
+                                : reverifyProgress?.stage === "photos"
+                                ? "Verifying Photos..."
+                                : reverifyProgress?.stage === "documents"
+                                ? "Auditing Documents..."
+                                : "Finalizing Audit..."
+                              : "Submit & Re-Verify Now"}
                           </button>
                         </div>
                       </div>
@@ -1204,15 +1459,41 @@ export default function LandlordPortalPage() {
       {/* TAB 2: 3-STEP UPLOAD WIZARD */}
       {portalTab === "upload" && (
         <div className="space-y-5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-slate-500">
-              Complete the 3 steps below. New Nigerian states added here automatically unlock in Buyer Search.
-            </span>
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setSamplesOpen((v) => !v)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-slate-500">
+              <span>Complete the 3 steps below. Drafts save automatically as you navigate.</span>
+              {draftSavedAt && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-semibold text-[#0b4f3a]">
+                  <Save className="w-3 h-3" />
+                  Draft saved {draftSavedAt}
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              {seller && (
+                <button
+                  type="button"
+                  onClick={() => persistDraftNow(seller.id)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  Save Draft
+                </button>
+              )}
+              {(draftSavedAt || rawInput || title) && (
+                <button
+                  type="button"
+                  onClick={clearSavedDraft}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-500 hover:text-red-700 cursor-pointer"
+                >
+                  Discard Draft
+                </button>
+              )}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setSamplesOpen((v) => !v)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
               >
                 <span>Load sample</span>
                 <ChevronDown
@@ -1235,8 +1516,24 @@ export default function LandlordPortalPage() {
                   ))}
                 </div>
               )}
+              </div>
             </div>
           </div>
+
+          {restoredDraftNotice && step === 3 && propertyPhotos.length === 0 && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900 flex items-center justify-between gap-2">
+              <span>
+                Saved draft restored. Please re-attach your photos/walkthrough video on Step 3 before publishing.
+              </span>
+              <button
+                type="button"
+                onClick={() => setRestoredDraftNotice(false)}
+                className="text-[11px] font-semibold underline cursor-pointer shrink-0"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
 
           <div className="grid grid-cols-3 gap-2">
             {[
@@ -1372,32 +1669,45 @@ export default function LandlordPortalPage() {
 
                 <div>
                   <label className="block text-xs font-medium text-slate-600 mb-1">
-                    State (Type or choose any Nigerian state) *
+                    State (All 36 States + FCT) *
                   </label>
-                  <input
-                    type="text"
-                    list="ng-states-list"
+                  <select
                     required
                     value={state}
-                    onChange={(e) => setState(e.target.value)}
-                    placeholder="e.g. Cross River, Lagos, Enugu..."
+                    onChange={(e) => {
+                      const nextState = e.target.value;
+                      setState(nextState);
+                      setLga(resolveMatchingLga(nextState, ""));
+                    }}
                     className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm bg-white"
-                  />
-                  <datalist id="ng-states-list">
-                    {NIGERIA_STATE_SUGGESTIONS.map((st) => (
-                      <option key={st} value={st} />
+                  >
+                    {ALL_NIGERIAN_STATES.map((st) => (
+                      <option key={st} value={st}>
+                        {st}
+                      </option>
                     ))}
-                  </datalist>
+                  </select>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">LGA</label>
-                  <input
-                    type="text"
+                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                    Local Government Area (LGA) *
+                  </label>
+                  <select
+                    required
                     value={lga}
                     onChange={(e) => setLga(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-                  />
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm bg-white"
+                  >
+                    {getLgasForState(state).map((itemLga) => (
+                      <option key={itemLga} value={itemLga}>
+                        {itemLga}
+                      </option>
+                    ))}
+                    {lga && !getLgasForState(state).includes(lga) && (
+                      <option value={lga}>{lga}</option>
+                    )}
+                  </select>
                 </div>
 
                 <div>
@@ -1705,6 +2015,10 @@ export default function LandlordPortalPage() {
                 />
               </label>
 
+              {submitting && publishProgress && (
+                <VerificationPipelinePanel progress={publishProgress} />
+              )}
+
               {errorMsg && (
                 <div className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs font-medium text-red-700 flex items-center gap-2">
                   <AlertTriangle className="w-4 h-4 shrink-0" />
@@ -1725,7 +2039,19 @@ export default function LandlordPortalPage() {
                   disabled={submitting}
                   className="rounded-xl bg-[#0b4f3a] hover:bg-[#083d2d] disabled:opacity-60 text-white px-5 py-2.5 text-sm font-semibold transition cursor-pointer"
                 >
-                  {submitting ? "Auditing..." : "Verify & Publish"}
+                  {submitting
+                    ? publishProgress?.stage === "blacklist"
+                      ? "Checking Security..."
+                      : publishProgress?.stage === "video"
+                      ? "Verifying Video..."
+                      : publishProgress?.stage === "photos"
+                      ? "Inspecting Photos..."
+                      : publishProgress?.stage === "documents"
+                      ? "Auditing Documents..."
+                      : publishProgress?.stage === "pricing"
+                      ? "Checking Benchmarks..."
+                      : "Completing Audit..."
+                    : "Verify & Publish"}
                 </button>
               </div>
             </form>

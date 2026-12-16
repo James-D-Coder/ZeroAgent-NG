@@ -346,6 +346,92 @@ export async function fetchMyLandlordListings(): Promise<Listing[]> {
   return res.json();
 }
 
+export interface VerificationProgressEvent {
+  stage: "blacklist" | "video" | "photos" | "documents" | "pricing" | "complete" | "error";
+  label?: string;
+  percent: number;
+  listing?: Listing;
+  detail?: string;
+}
+
+async function consumeListingStream(
+  url: string,
+  formData: FormData,
+  onProgress: (ev: VerificationProgressEvent) => void
+): Promise<Listing> {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: authHeaders(),
+    body: formData,
+  });
+  if (!res.ok) {
+    throw new Error(await parseErrorAndHandleAuth(res, "Verification failed"));
+  }
+  if (!res.body) {
+    throw new Error("Streaming not supported by browser response.");
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let finalListing: Listing | null = null;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split("\n");
+    buffer = lines.pop() ?? "";
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      const ev = JSON.parse(trimmed) as VerificationProgressEvent;
+      onProgress(ev);
+      if (ev.stage === "error") {
+        throw new Error(ev.detail || "Verification failed");
+      }
+      if (ev.stage === "complete" && ev.listing) {
+        finalListing = ev.listing;
+      }
+    }
+  }
+
+  if (buffer.trim()) {
+    const ev = JSON.parse(buffer.trim()) as VerificationProgressEvent;
+    onProgress(ev);
+    if (ev.stage === "error") {
+      throw new Error(ev.detail || "Verification failed");
+    }
+    if (ev.stage === "complete" && ev.listing) {
+      finalListing = ev.listing;
+    }
+  }
+
+  if (!finalListing) {
+    throw new Error("Verification stream ended before returning a listing.");
+  }
+  return finalListing;
+}
+
+export async function verifyAndPublishListingStream(
+  formData: FormData,
+  onProgress: (ev: VerificationProgressEvent) => void
+): Promise<Listing> {
+  return consumeListingStream(`${API_BASE}/api/listings/verify-and-publish-stream`, formData, onProgress);
+}
+
+export async function reverifyListingStream(
+  listingId: string,
+  formData: FormData,
+  onProgress: (ev: VerificationProgressEvent) => void
+): Promise<Listing> {
+  return consumeListingStream(
+    `${API_BASE}/api/listings/${listingId}/reverify-stream`,
+    formData,
+    onProgress
+  );
+}
+
 export async function verifyAndPublishListing(formData: FormData): Promise<Listing> {
   const res = await fetch(`${API_BASE}/api/listings/verify-and-publish`, {
     method: "POST",
