@@ -287,3 +287,20 @@
 - **Verification Outcomes:**
   - `python -m unittest discover -s tests -v`: **10/10 tests passed (`OK` in 6.145s)** including `test_streaming_verification_progress_events`.
   - Frontend `tsc --noEmit`, `npm run lint` (0 errors, 4 pre-existing `<img>` warnings), and `npm run build` passed across `/`, `/admin`, `/impact`, `/landlord`, and `/list-property`.
+
+---
+
+## Entry 26 — Updated `README.md` & Phase 1 Submission Readiness
+- **Date/Time:** 2026-12-16 21:33 (+01:00)
+- **Action:** Updated root `README.md` with full sprint features, solo team attribution (James Babajide), AI tools used, full tech stack, and local/Supabase run instructions for Phase 1 submission.
+
+---
+
+## Entry 27 — Fixed Missing `description` Validation Crash on Manual Landlord Flow
+- **Date/Time:** 2026-12-16 22:24 (+01:00)
+- **Root Cause:** Selecting "Fill manually instead" on Step 1 skipped `rawInput`, and Step 2 lacked a `Property Description` field, so submitting `description || rawInput` sent an empty string and triggered FastAPI `422` (`body.description: Field required`).
+- **Fixes Applied:**
+  - `frontend/src/app/landlord/page.tsx`: Added an explicit `Property Description *` textarea on Step 2 and ensured `handlePublish` sends a safe non-empty fallback for `description` and `neighborhood`.
+  - `frontend/src/lib/api.ts`: Updated `parseErrorAndHandleAuth` to format FastAPI `422` error arrays cleanly instead of leaking raw JSON strings.
+  - `backend/app/main.py`: Defaulted `description`, `lga`, and `neighborhood` form fields safely on `verify-and-publish` and `verify-and-publish-stream` with clean server-side fallbacks.
+- **Verification Outcomes:** Backend `10/10 OK`; frontend `tsc --noEmit`, `npm run lint` (0 errors, 4 pre-existing `<img>` warnings), and `npm run build` passed.

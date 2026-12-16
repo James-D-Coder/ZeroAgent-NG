@@ -758,13 +758,18 @@ export default function LandlordPortalPage() {
       percent: 10,
     });
     try {
+      const safeDescription = (
+        description ||
+        rawInput ||
+        `${title.trim()} in ${neighborhood || lga}, ${state}`
+      ).trim();
       const fd = new FormData();
-      fd.append("title", title);
-      fd.append("description", description || rawInput);
+      fd.append("title", title.trim());
+      fd.append("description", safeDescription);
       fd.append("pidgin_summary", pidginSummary);
       fd.append("state", state);
       fd.append("lga", lga);
-      fd.append("neighborhood", neighborhood);
+      fd.append("neighborhood", (neighborhood || lga || state).trim());
       fd.append("deal_type", dealType);
       fd.append("property_type", propertyType);
       fd.append("bedrooms", String(bedrooms));
@@ -1663,6 +1668,20 @@ export default function LandlordPortalPage() {
                     type="text"
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
+                    placeholder="e.g. Clean 2-Bedroom Flat near UNICAL"
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                    Property Description *
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={description || rawInput}
+                    onChange={(e) => setDescription(e.target.value)}
+                    placeholder="Describe condition, amenities, road access, and direct terms..."
                     className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
                   />
                 </div>

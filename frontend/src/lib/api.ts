@@ -129,9 +129,19 @@ async function parseErrorAndHandleAuth(res: Response, fallback: string): Promise
     const text = await res.text();
     if (!text) return fallback;
     try {
-      const parsed = JSON.parse(text) as { detail?: string };
+      const parsed = JSON.parse(text) as {
+        detail?: string | Array<{ loc?: Array<string | number>; msg?: string }>;
+      };
       if (parsed && typeof parsed.detail === "string") {
         return parsed.detail;
+      }
+      if (parsed && Array.isArray(parsed.detail) && parsed.detail.length > 0) {
+        return parsed.detail
+          .map((item) => {
+            const field = item.loc?.slice(-1)[0] ?? "field";
+            return `${String(field)}: ${item.msg || "Required"}`;
+          })
+          .join("; ");
       }
     } catch {
       // Plain text error body

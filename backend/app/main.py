@@ -486,16 +486,19 @@ async def _execute_verify_and_publish(
             detail=f"Account permanently blocked: supplied {bl_hit.kind} or photo matches a blacklisted fraud record.",
         )
 
+    effective_desc = description.strip() or f"{title.strip()} in {neighborhood or lga}, {state}."
+    effective_neighborhood = neighborhood.strip() or lga.strip() or state.strip()
+
     dup_title = store.find_duplicate_photo(photo_hashes)
     loop = asyncio.get_running_loop()
     report, visibility = await loop.run_in_executor(
         None,
         lambda: ai_engine.verify_listing(
             title=title,
-            description=description,
+            description=effective_desc,
             state=state,
             lga=lga,
-            neighborhood=neighborhood,
+            neighborhood=effective_neighborhood,
             deal_type=deal_type,
             property_type=property_type,
             bedrooms=bedrooms,
@@ -540,11 +543,11 @@ async def _execute_verify_and_publish(
     listing = Listing(
         id=listing_id,
         title=title.strip(),
-        description=description.strip(),
-        pidgin_summary=pidgin_summary.strip() or f"Direct listing in {neighborhood}, {lga} ({state}) with zero agent fee.",
+        description=effective_desc,
+        pidgin_summary=pidgin_summary.strip() or f"Direct listing in {effective_neighborhood}, {lga} ({state}) with zero agent fee.",
         state=state.strip(),
         lga=lga.strip(),
-        neighborhood=neighborhood.strip(),
+        neighborhood=effective_neighborhood,
         deal_type=deal_type,
         property_type=property_type.strip(),
         bedrooms=bedrooms,
@@ -618,11 +621,11 @@ def _stream_pipeline(coro_factory):
 @app.post("/api/listings/verify-and-publish", response_model=Listing)
 async def verify_and_publish_listing(
     title: str = Form(...),
-    description: str = Form(...),
+    description: str = Form(""),
     pidgin_summary: str = Form(""),
     state: str = Form(...),
-    lga: str = Form(...),
-    neighborhood: str = Form(...),
+    lga: str = Form(""),
+    neighborhood: str = Form(""),
     deal_type: DealType = Form(...),
     property_type: str = Form("Self-Contained"),
     bedrooms: int = Form(1),
@@ -677,11 +680,11 @@ async def verify_and_publish_listing(
 @app.post("/api/listings/verify-and-publish-stream")
 async def verify_and_publish_listing_stream(
     title: str = Form(...),
-    description: str = Form(...),
+    description: str = Form(""),
     pidgin_summary: str = Form(""),
     state: str = Form(...),
-    lga: str = Form(...),
-    neighborhood: str = Form(...),
+    lga: str = Form(""),
+    neighborhood: str = Form(""),
     deal_type: DealType = Form(...),
     property_type: str = Form("Self-Contained"),
     bedrooms: int = Form(1),
