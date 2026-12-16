@@ -157,3 +157,10 @@
 - **Role Separation Feature Added:**
   - **Backend (`models.py`, `storage.py`, `main.py`):** Added `status` (`"available"` | `"rented_or_sold"`), `PATCH /api/listings/{id}/status`, and `DELETE /api/listings/{id}`; default buyer queries filter out unavailable and quarantined properties.
   - **Frontend (`landlord/page.tsx`, `list-property/page.tsx`, `Navbar.tsx`):** Built dedicated **Landlord Portal** (`/landlord`, with `/list-property` alias) featuring `Upload Property` (3-step wizard) and `Manage Properties` (toggle Rented/Sold vs. Available, or delete with confirmation), while `/` serves strictly available listings to buyers and tenants.
+
+---
+
+## Entry 15 — Fixed Repo Git Author Email for Vercel Team Authorization
+- **Date/Time:** 2026-12-16 02:21 (+01:00)
+- **Root Cause:** Local Git config defaulted to `teestartaiwo121@gmail.com` (`Babajide-James`), causing Vercel's Git integration to block automatic deployments under `James-D-Coder`'s project (`babajide-james is not a member of this team`).
+- **Fix Applied:** Configured repo-local `git config user.name "James-D-Coder"` and `git config user.email "teepeff121@gmail.com"` so commits map cleanly to the `James-D-Coder` Vercel & GitHub account.
