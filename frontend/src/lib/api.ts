@@ -19,6 +19,7 @@ const SAMPLE_PHOTO_MAP: Record<string, string> = {
   "/uploads/samples/ikorodu-flat.svg": "/images/listings/ikorodu-flat.jpg",
   "/uploads/samples/epe-land.svg": "/images/listings/epe-land.jpg",
   "/uploads/samples/marian-shared.svg": "/images/listings/marian-flat.jpg",
+  "/uploads/samples/calabar-bungalow.svg": "/images/listings/calabar-bungalow.jpg",
 };
 
 export function assetUrl(path: string): string {
@@ -78,6 +79,7 @@ export async function fetchBenchmarks(): Promise<BenchmarksPayload> {
 export async function fetchListings(params?: {
   include_quarantined?: boolean;
   include_unavailable?: boolean;
+  include_landlord_only?: boolean;
   state?: string;
   deal_type?: string;
   max_price_ngn?: number;
@@ -85,6 +87,7 @@ export async function fetchListings(params?: {
   const sp = new URLSearchParams();
   if (params?.include_quarantined) sp.set("include_quarantined", "true");
   if (params?.include_unavailable) sp.set("include_unavailable", "true");
+  if (params?.include_landlord_only) sp.set("include_landlord_only", "true");
   if (params?.state && params.state !== "All") sp.set("state", params.state);
   if (params?.deal_type && params.deal_type !== "all") sp.set("deal_type", params.deal_type);
   if (params?.max_price_ngn) sp.set("max_price_ngn", String(params.max_price_ngn));
@@ -202,4 +205,19 @@ export async function deleteListing(listingId: string): Promise<void> {
   if (!res.ok) {
     throw new Error("Could not delete property");
   }
+}
+
+export async function reverifyListing(
+  listingId: string,
+  formData: FormData
+): Promise<Listing> {
+  const res = await fetch(`${API_BASE}/api/listings/${listingId}/reverify`, {
+    method: "POST",
+    body: formData,
+  });
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(errText || "Re-verification failed");
+  }
+  return res.json();
 }

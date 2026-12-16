@@ -40,8 +40,17 @@ class RepairEstimate(BaseModel):
     summary: str = ""
 
 
+class PolicyViolation(BaseModel):
+    code: str
+    title: str
+    detail: str
+    action_required: str
+
+
 class DocumentAudit(BaseModel):
     submitted_doc_types: list[str] = Field(default_factory=list)
+    has_real_document_evidence: bool = True
+    is_valid_document_image: Optional[bool] = None
     extracted_owner_name: Optional[str] = None
     extracted_location: Optional[str] = None
     extracted_reference_id: Optional[str] = None
@@ -52,9 +61,13 @@ class DocumentAudit(BaseModel):
 
 class PhotoAudit(BaseModel):
     authentic_appearance: bool = True
+    is_valid_real_estate_photo: bool = True
+    detected_photo_subject: Optional[str] = None
+    is_screenshot_or_downloaded: bool = False
     watermark_or_reused_detected: bool = False
     dispute_or_demolition_sign_detected: bool = False
     matches_claimed_property_type: bool = True
+    duplicate_photo_detected: bool = False
     detected_condition: ConditionGrade = ConditionGrade.MOVE_IN_READY
     notes: str = ""
 
@@ -88,6 +101,7 @@ class VerificationReport(BaseModel):
     flood_risk_level: Literal["Low", "Moderate", "High"]
     flood_risk_note: str
     flags: list[TrustFlag] = Field(default_factory=list)
+    policy_violations: list[PolicyViolation] = Field(default_factory=list)
     next_verification_step: str
 
 
@@ -110,7 +124,9 @@ class Listing(BaseModel):
     is_distress_or_scrap: bool = False
     amenities: list[str] = Field(default_factory=list)
     image_urls: list[str] = Field(default_factory=list)
+    photo_hashes: list[str] = Field(default_factory=list)
     status: Literal["available", "rented_or_sold"] = "available"
+    visibility: Literal["public", "landlord_only"] = "public"
     created_at: str
     verification: VerificationReport
 

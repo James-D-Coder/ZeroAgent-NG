@@ -141,6 +141,16 @@ export default function HomePage() {
     ? listings.filter((item) => savedIds.includes(item.id))
     : listings;
 
+  // Dynamic states: only states that actually have available public listings appear
+  const dynamicStates = Array.from(
+    new Set(
+      (benchmarks?.impact.available_states && benchmarks.impact.available_states.length > 0
+        ? benchmarks.impact.available_states
+        : listings.map((item) => item.state)
+      ).filter(Boolean)
+    )
+  ).sort();
+
   return (
     <div className="min-h-screen bg-[#f8fafc]">
       {/* Rich Compact Editorial Hero */}
@@ -211,8 +221,11 @@ export default function HomePage() {
                 className="bg-transparent px-3 py-2.5 text-sm font-medium text-slate-700 focus:outline-none cursor-pointer border-t sm:border-t-0 border-slate-100"
               >
                 <option value="All">All States</option>
-                <option value="Cross River">Cross River</option>
-                <option value="Lagos">Lagos</option>
+                {dynamicStates.map((st) => (
+                  <option key={st} value={st}>
+                    {st}
+                  </option>
+                ))}
               </select>
 
               <button
@@ -328,10 +341,10 @@ export default function HomePage() {
           </div>
           <div className="p-4">
             <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              Coverage Hubs
+              Active Locations
             </div>
             <div className="text-lg sm:text-xl font-extrabold text-slate-900 mt-0.5">
-              {benchmarks ? benchmarks.impact.states_covered.length : 4} Nigerian States
+              {dynamicStates.length || 2} {dynamicStates.length === 1 ? "State" : "States"} Live
             </div>
           </div>
         </div>

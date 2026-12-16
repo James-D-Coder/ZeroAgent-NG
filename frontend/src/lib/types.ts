@@ -26,8 +26,17 @@ export interface RepairEstimate {
   summary: string;
 }
 
+export interface PolicyViolation {
+  code: string;
+  title: string;
+  detail: string;
+  action_required: string;
+}
+
 export interface DocumentAudit {
   submitted_doc_types: string[];
+  has_real_document_evidence?: boolean;
+  is_valid_document_image?: boolean | null;
   extracted_owner_name?: string | null;
   extracted_location?: string | null;
   extracted_reference_id?: string | null;
@@ -38,9 +47,13 @@ export interface DocumentAudit {
 
 export interface PhotoAudit {
   authentic_appearance: boolean;
+  is_valid_real_estate_photo?: boolean;
+  detected_photo_subject?: string | null;
+  is_screenshot_or_downloaded?: boolean;
   watermark_or_reused_detected: boolean;
   dispute_or_demolition_sign_detected: boolean;
   matches_claimed_property_type: boolean;
+  duplicate_photo_detected?: boolean;
   detected_condition: ConditionGrade;
   notes: string;
 }
@@ -73,6 +86,7 @@ export interface VerificationReport {
   flood_risk_level: "Low" | "Moderate" | "High";
   flood_risk_note: string;
   flags: TrustFlag[];
+  policy_violations?: PolicyViolation[];
   next_verification_step: string;
 }
 
@@ -96,6 +110,7 @@ export interface Listing {
   amenities: string[];
   image_urls: string[];
   status?: "available" | "rented_or_sold";
+  visibility?: "public" | "landlord_only";
   created_at: string;
   verification: VerificationReport;
 }
@@ -159,6 +174,7 @@ export interface BenchmarksPayload {
     scams_quarantined_count: number;
     total_agent_fees_saved_ngn: number;
     states_covered: string[];
+    available_states?: string[];
   };
 }
 

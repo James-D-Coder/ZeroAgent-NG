@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import TypedDict
 
 
@@ -217,20 +218,40 @@ def find_benchmark(state: str = "", lga: str = "", neighborhood: str = "") -> Ar
 
     for area in AREA_BENCHMARKS:
         score = 0
-        if area["state"].lower() in text:
+        if re.search(rf"\b{re.escape(area['state'].lower())}\b", text):
             score += 2
-        if area["lga"].lower() in text:
+        if re.search(rf"\b{re.escape(area['lga'].lower())}\b", text):
             score += 3
         if area["neighborhood"].lower() in text:
             score += 4
         for alias in area["aliases"]:
-            if alias in text:
+            if re.search(rf"\b{re.escape(alias)}\b", text):
                 score += 4
         if score > best_score:
             best_score = score
             best_match = area
 
-    return best_match or AREA_BENCHMARKS[0]
+    if best_match is not None:
+        return best_match
+
+    # Clean nationwide fallback for any Nigerian state outside the detailed hubs
+    clean_state = state.strip() or "Nigeria"
+    clean_lga = lga.strip() or f"{clean_state} Metro"
+    clean_hood = neighborhood.strip() or clean_lga
+    return {
+        "state": clean_state,
+        "lga": clean_lga,
+        "neighborhood": clean_hood,
+        "aliases": [],
+        "rent_selfcon_range": (120_000, 350_000),
+        "rent_2bed_range": (280_000, 750_000),
+        "buy_house_range": (6_000_000, 28_000_000),
+        "land_plot_range": (800_000, 6_000_000),
+        "typical_agent_legal_pct": 0.20,
+        "flood_risk": "Moderate",
+        "flood_note": f"Verify street drainage and State Ministry of Lands Survey charting in {clean_state}.",
+        "valid_doc_types": ["C of O", "Deed of Assignment", "Registered Survey Plan", "Utility Bill"],
+    }
 
 
 def get_price_range(area: AreaBenchmark, deal_type: str, bedrooms: int) -> tuple[int, int]:

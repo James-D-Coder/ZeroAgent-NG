@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import io
 import json
 import logging
 import os
 import re
 from typing import Any, Optional
+
+from PIL import Image
 
 from app.data.nigeria_benchmarks import AreaBenchmark, find_benchmark, get_price_range
 from app.models import (
@@ -19,6 +22,7 @@ from app.models import (
     DraftAnalysisResponse,
     Listing,
     PhotoAudit,
+    PolicyViolation,
     PricingAudit,
     RepairEstimate,
     TrustFlag,
@@ -26,7 +30,7 @@ from app.models import (
     VerificationTier,
 )
 
-logger = logging.getLogger("verishelter.ai")
+logger = logging.getLogger("zeroagent.ai")
 
 try:
     from google import genai
@@ -55,19 +59,33 @@ class VeriShelterAI:
     def is_gemini_configured(self) -> bool:
         return bool(os.getenv("GEMINI_API_KEY", "").strip()) and genai is not None
 
+    def _validate_image_bytes(self, content: bytes) -> tuple[bool, str]:
+        """Verify image bytes are valid and large enough for visual inspection."""
+        try:
+            with Image.open(io.BytesIO(content)) as img:
+                img.verify()
+            with Image.open(io.BytesIO(content)) as img2:
+                w, h = img2.size
+            if min(w, h) < 150:
+                return False, f"Image resolution ({w}x{h}) is too small for reliable verification."
+            return True, ""
+        except Exception:
+            return False, "Uploaded file is corrupted or not a valid image."
+
     def _call_gemini_json(
         self,
         prompt: str,
-        images: Optional[list[tuple[bytes, str]]] = None,
+        labeled_images: Optional[list[tuple[str, bytes, str]]] = None,
     ) -> Optional[dict[str, Any]]:
         client = self._get_client()
         if client is None or types is None:
             return None
         try:
             parts: list[Any] = [prompt]
-            if images:
-                for img_bytes, mime in images:
+            if labeled_images:
+                for label, img_bytes, mime in labeled_images:
                     if img_bytes:
+                        parts.append(label)
                         parts.append(types.Part.from_bytes(data=img_bytes, mime_type=mime or "image/jpeg"))
 
             response = client.models.generate_content(
@@ -75,7 +93,7 @@ class VeriShelterAI:
                 contents=parts,
                 config=types.GenerateContentConfig(
                     response_mime_type="application/json",
-                    temperature=0.2,
+                    temperature=0.1,
                 ),
             )
             text = (response.text or "").strip()
@@ -293,7 +311,7 @@ Return strict JSON with keys:
         )
 
     # ------------------------------------------------------------------
-    # 2. 2-TIER AI VERIFICATION & TRUST SCORER (DOC + PHOTO + PRICE)
+    # 2. 2-TIER AI VERIFICATION & TRUST SCORER (STRICT GATE 0 + POLICY)
     # ------------------------------------------------------------------
     def verify_listing(
         self,
@@ -313,16 +331,20 @@ Return strict JSON with keys:
         is_distress_or_scrap: bool,
         property_images: list[tuple[bytes, str]],
         doc_images: list[tuple[bytes, str]],
-    ) -> VerificationReport:
+        duplicate_photo_title: Optional[str] = None,
+    ) -> tuple[VerificationReport, str]:
         benchmark = find_benchmark(state, lga, neighborhood)
         b_min, b_max = get_price_range(benchmark, deal_type.value, bedrooms)
         b_median = int((b_min + b_max) / 2)
         variance_pct = round(((price_ngn - b_median) / max(b_median, 1)) * 100, 1)
         agent_saved = int(price_ngn * benchmark["typical_agent_legal_pct"])
 
-        # Inspect images + doc details via Gemini Vision if available
+        has_real_doc_evidence = bool(doc_images) or bool(document_text_or_notes.strip())
         ai_mode: str = "smart-fallback"
-        doc_audit = DocumentAudit(submitted_doc_types=submitted_doc_types)
+        doc_audit = DocumentAudit(
+            submitted_doc_types=submitted_doc_types,
+            has_real_document_evidence=has_real_doc_evidence,
+        )
         photo_audit = PhotoAudit(
             detected_condition=(
                 ConditionGrade.RAW_LAND
@@ -330,14 +352,31 @@ Return strict JSON with keys:
                 else ConditionGrade.SCRAP_FIXER_UPPER
                 if is_distress_or_scrap
                 else ConditionGrade.MOVE_IN_READY
-            )
+            ),
+            duplicate_photo_detected=bool(duplicate_photo_title),
         )
         repair_estimate = RepairEstimate()
+        policy_violations: list[PolicyViolation] = []
 
-        all_images = (property_images or [])[:2] + (doc_images or [])[:1]
+        # Layer 1: Validate uploaded property image integrity with Pillow
+        invalid_image_reason = ""
+        valid_prop_images: list[tuple[bytes, str]] = []
+        for raw_bytes, mime in (property_images or [])[:2]:
+            ok, reason = self._validate_image_bytes(raw_bytes)
+            if ok:
+                valid_prop_images.append((raw_bytes, mime))
+            else:
+                invalid_image_reason = reason
+
+        labeled_images: list[tuple[str, bytes, str]] = []
+        for i, (raw_bytes, mime) in enumerate(valid_prop_images, start=1):
+            labeled_images.append((f"[PROPERTY PHOTO {i} — Audit whether this is genuinely a real-estate property/land matching '{deal_type.value}' / '{property_type}']", raw_bytes, mime))
+        for j, (raw_bytes, mime) in enumerate((doc_images or [])[:1], start=1):
+            labeled_images.append((f"[OWNERSHIP / ID DOCUMENT {j} — Audit whether this is a valid ID, utility bill, Survey Plan, Deed, or C of O]", raw_bytes, mime))
+
         gemini_prompt = f"""
-You are ZeroAgent NG's Anti-Scam & Document Consistency Auditor for Nigerian Real Estate.
-Analyze the uploaded property details, any attached property photos, and any attached title/ID document images or notes.
+You are ZeroAgent NG's Strict Anti-Scam & Real-Estate Verification Auditor for Nigeria.
+Evaluate ONLY the provided labeled images and listing text. Be strict: NEVER approve unrelated objects (selfies, people, shoes, food, laptops, cars, memes, random walls/screens) as property photos.
 
 Listing Context:
 - Title: {title}
@@ -348,28 +387,35 @@ Listing Context:
 - Landlord Name Claimed: {landlord_name}
 - Claimed Document Types: {submitted_doc_types}
 - Document Notes / Text Provided: {document_text_or_notes}
+- Property Photos Attached Count: {len(valid_prop_images)}
+- Document Scans Attached Count: {len(doc_images or [])}
 - Disclosed Distress/Scrap: {is_distress_or_scrap}
 
 Return strict JSON:
-- extracted_owner_name (string or null from doc text/image)
-- extracted_location (string or null from doc text/image)
-- extracted_reference_id (string or null, e.g. survey/C of O/meter number)
-- name_matches_landlord (boolean or null if no owner name available)
-- location_matches_listing (boolean or null)
-- doc_notes (string)
-- authentic_appearance (boolean, false if obvious screenshot/fake/mismatch)
+- is_valid_real_estate_photo (boolean: true ONLY if PROPERTY PHOTO clearly shows a residential building, room, uncompleted structure, or land plot; false for unrelated objects, portraits, or when invalid)
+- detected_photo_subject (string: concise description of what is literally visible in PROPERTY PHOTO, e.g. "human selfie", "sneaker", "2-bedroom bungalow exterior", "cleared land plot")
+- is_screenshot_or_downloaded (boolean: true if image shows phone status bar, browser UI, watermark, or ad text overlay)
+- matches_claimed_property_type (boolean: true ONLY if PROPERTY PHOTO visually matches '{deal_type.value}' and '{property_type}')
 - watermark_or_reused_detected (boolean)
 - dispute_or_demolition_sign_detected (boolean, true if walls show "NOT FOR SALE", "IN DISPUTE", or "X" demolition marks)
-- matches_claimed_property_type (boolean)
+- authentic_appearance (boolean)
 - detected_condition (one of: "Move-in Ready", "Needs Minor Fix", "Scrap / Fixer-Upper", "Raw Land")
 - photo_notes (string)
+- is_valid_document_image (boolean or null if Document Scans Attached Count is 0: true ONLY if DOCUMENT image is genuinely an ID card/NIN, utility bill, Survey Plan, Deed, or title paper)
+- extracted_owner_name (string or null from doc scan or doc text)
+- extracted_location (string or null from doc scan or doc text)
+- extracted_reference_id (string or null, e.g. survey/C of O/meter number)
+- name_matches_landlord (boolean or null if no real document evidence provided)
+- location_matches_listing (boolean or null)
+- doc_notes (string)
 - repair_cost_ngn (integer)
 - repair_checklist (list of short strings)
 """
-        ai_audit = self._call_gemini_json(gemini_prompt, images=all_images)
+        ai_audit = self._call_gemini_json(gemini_prompt, labeled_images=labeled_images)
 
         if ai_audit:
             ai_mode = "gemini"
+            doc_audit.is_valid_document_image = ai_audit.get("is_valid_document_image")
             doc_audit.extracted_owner_name = ai_audit.get("extracted_owner_name")
             doc_audit.extracted_location = ai_audit.get("extracted_location")
             doc_audit.extracted_reference_id = ai_audit.get("extracted_reference_id")
@@ -377,6 +423,9 @@ Return strict JSON:
             doc_audit.location_matches_listing = ai_audit.get("location_matches_listing")
             doc_audit.notes = str(ai_audit.get("doc_notes") or "Audited with Gemini multimodal document & photo analysis.")
 
+            photo_audit.is_valid_real_estate_photo = bool(ai_audit.get("is_valid_real_estate_photo", True))
+            photo_audit.detected_photo_subject = str(ai_audit.get("detected_photo_subject") or "") or None
+            photo_audit.is_screenshot_or_downloaded = bool(ai_audit.get("is_screenshot_or_downloaded", False))
             photo_audit.authentic_appearance = bool(ai_audit.get("authentic_appearance", True))
             photo_audit.watermark_or_reused_detected = bool(ai_audit.get("watermark_or_reused_detected", False))
             photo_audit.dispute_or_demolition_sign_detected = bool(ai_audit.get("dispute_or_demolition_sign_detected", False))
@@ -385,7 +434,7 @@ Return strict JSON:
             photo_audit.detected_condition = valid_conds.get(
                 str(ai_audit.get("detected_condition", "")), photo_audit.detected_condition
             )
-            photo_audit.notes = str(ai_audit.get("photo_notes") or "Property photos scanned for authenticity and dispute marks.")
+            photo_audit.notes = str(ai_audit.get("photo_notes") or "Property photos scanned for subject, authenticity, and dispute marks.")
 
             repair_cost = int(ai_audit.get("repair_cost_ngn") or 0)
             checklist = [str(x) for x in (ai_audit.get("repair_checklist") or [])]
@@ -397,7 +446,6 @@ Return strict JSON:
                     summary="AI repair inspection estimate from photos & disclosures.",
                 )
         else:
-            # Deterministic document + text heuristic audit
             doc_audit, photo_audit, repair_estimate = self._fallback_audit(
                 landlord_name=landlord_name,
                 state=state,
@@ -408,33 +456,190 @@ Return strict JSON:
                 submitted_doc_types=submitted_doc_types,
                 document_text_or_notes=document_text_or_notes,
                 is_distress_or_scrap=is_distress_or_scrap,
+                has_uploaded_photos=bool(valid_prop_images),
+                has_doc_images=bool(doc_images),
             )
+            photo_audit.duplicate_photo_detected = bool(duplicate_photo_title)
 
-        # Deterministic Trust Score & Flag Computation (Transparent & Auditable!)
+        # Deterministic Trust Score & Policy Violation Computation
         score = 55
         flags: list[TrustFlag] = []
 
-        # 1. Document checks
-        if submitted_doc_types:
-            score += 15
+        # Layer 1 / Gate 0: Corrupt or missing property image checks
+        if invalid_image_reason:
+            score -= 40
             flags.append(
                 TrustFlag(
-                    severity="green",
-                    category="document",
-                    title=f"{len(submitted_doc_types)} Verification Document(s) Attached",
-                    detail=f"Submitted: {', '.join(submitted_doc_types)}.",
+                    severity="red",
+                    category="photo",
+                    title="Invalid / Corrupted Photo File",
+                    detail=invalid_image_reason,
                 )
             )
-        else:
+            policy_violations.append(
+                PolicyViolation(
+                    code="POL-01_NON_PROPERTY_PHOTO",
+                    title="Invalid or Low-Resolution Photo",
+                    detail=invalid_image_reason,
+                    action_required="Upload clear, full-resolution property photos (at least 150x150px).",
+                )
+            )
+
+        # Layer 2: Gate 0 Real-Estate Subject Enforcement
+        if valid_prop_images and ai_mode == "gemini":
+            if not photo_audit.is_valid_real_estate_photo or not photo_audit.matches_claimed_property_type:
+                detected = photo_audit.detected_photo_subject or "unrelated non-property subject"
+                score -= 45
+                msg = (
+                    f"Uploaded photo appears to show '{detected}', which does not match a valid {property_type} ({deal_type.value})."
+                )
+                flags.append(
+                    TrustFlag(
+                        severity="red",
+                        category="photo",
+                        title="Non-Property Photo Rejected by AI Vision",
+                        detail=msg,
+                    )
+                )
+                policy_violations.append(
+                    PolicyViolation(
+                        code="POL-01_NON_PROPERTY_PHOTO",
+                        title="Photo Does Not Match Claimed Property",
+                        detail=msg,
+                        action_required=f"Replace photo with clear daylight photos of the actual {property_type}.",
+                    )
+                )
+
+        # Layer 4: Zero-Cheat Fallback Policy when real photos uploaded without Gemini
+        vision_unverified_real_photo = bool(valid_prop_images) and ai_mode != "gemini"
+        if vision_unverified_real_photo:
+            flags.append(
+                TrustFlag(
+                    severity="yellow",
+                    category="photo",
+                    title="Vision Audit Pending API Check",
+                    detail="Uploaded photos could not be inspected by Vision AI right now; held privately for review.",
+                )
+            )
+            policy_violations.append(
+                PolicyViolation(
+                    code="POL-01_NON_PROPERTY_PHOTO",
+                    title="Automated Vision Check Unavailable",
+                    detail="Uploaded property photos require live Gemini Vision verification before public listing.",
+                    action_required="Ensure GEMINI_API_KEY is active and click 'Fix & Re-Verify'.",
+                )
+            )
+
+        # Watermark / Screenshot / Duplicate Photo Checks
+        if photo_audit.is_screenshot_or_downloaded or photo_audit.watermark_or_reused_detected or not photo_audit.authentic_appearance:
+            score -= 30
+            flags.append(
+                TrustFlag(
+                    severity="red",
+                    category="photo",
+                    title="Screenshot or Watermarked Image Detected",
+                    detail=photo_audit.notes or "Image shows watermark, browser bar, or external screenshot cues.",
+                )
+            )
+            policy_violations.append(
+                PolicyViolation(
+                    code="POL-02_SCREENSHOT_OR_WATERMARK",
+                    title="Screenshot / Watermarked Photo Prohibited",
+                    detail=photo_audit.notes or "Uploaded photo appears cropped or taken from an external site.",
+                    action_required="Take fresh camera photos on-site without watermarks or screenshots.",
+                )
+            )
+        elif duplicate_photo_title:
+            score -= 35
+            msg = f"This exact photo already exists on another listing ('{duplicate_photo_title}')."
+            flags.append(
+                TrustFlag(
+                    severity="red",
+                    category="photo",
+                    title="Duplicate / Recycled Photo Detected",
+                    detail=msg,
+                )
+            )
+            policy_violations.append(
+                PolicyViolation(
+                    code="POL-02_SCREENSHOT_OR_WATERMARK",
+                    title="Duplicate Photo Across Listings",
+                    detail=msg,
+                    action_required="Upload original photos taken directly at this property.",
+                )
+            )
+        elif photo_audit.is_valid_real_estate_photo and photo_audit.matches_claimed_property_type and not invalid_image_reason:
+            score += 8
+
+        if photo_audit.dispute_or_demolition_sign_detected:
+            score -= 35
+            flags.append(
+                TrustFlag(
+                    severity="red",
+                    category="photo",
+                    title="Wall Dispute / Demolition Marking Flagged",
+                    detail="Detected 'NOT FOR SALE / DISPUTE' or structural warning markings on property.",
+                )
+            )
+            policy_violations.append(
+                PolicyViolation(
+                    code="POL-05_BAIT_PRICE_OR_DISPUTE",
+                    title="Property Dispute or Demolition Marking Visible",
+                    detail="Exterior wall/fence shows dispute or demolition warning text.",
+                    action_required="Resolve physical dispute/court caveat before listing publicly.",
+                )
+            )
+
+        # Layer 3: Anti-Checkbox-Gaming Document Verification
+        if not has_real_doc_evidence:
             score -= 15
+            msg = "No ownership document scan or reference ID was provided—checkboxes alone cannot verify ownership."
             flags.append(
                 TrustFlag(
                     severity="yellow",
                     category="document",
-                    title="No Title or Utility Document Uploaded",
-                    detail="Ask landlord for NIN + PHED bill, Deed, or Survey Plan before inspection.",
+                    title="Real Ownership Proof Missing",
+                    detail=msg,
                 )
             )
+            policy_violations.append(
+                PolicyViolation(
+                    code="POL-03_DOC_OR_IDENTITY_MISMATCH",
+                    title="Missing Document Scan or Reference Proof",
+                    detail=msg,
+                    action_required="Upload a clear photo of your NIN, PHED/IKEDC bill, Survey Plan, Deed, or C of O.",
+                )
+            )
+        else:
+            if doc_audit.is_valid_document_image is False:
+                score -= 25
+                msg = "Uploaded document file does not appear to be an ID, utility bill, Survey Plan, Deed, or C of O."
+                flags.append(
+                    TrustFlag(
+                        severity="red",
+                        category="document",
+                        title="Invalid Document Image",
+                        detail=msg,
+                    )
+                )
+                policy_violations.append(
+                    PolicyViolation(
+                        code="POL-03_DOC_OR_IDENTITY_MISMATCH",
+                        title="Invalid Ownership Document Image",
+                        detail=msg,
+                        action_required="Upload a readable scan/photo of a real Nigerian ID, utility bill, or land title.",
+                    )
+                )
+            elif submitted_doc_types:
+                score += 15
+                flags.append(
+                    TrustFlag(
+                        severity="green",
+                        category="document",
+                        title=f"{len(submitted_doc_types)} Verification Document(s) Submitted",
+                        detail=f"Submitted with evidence: {', '.join(submitted_doc_types)}.",
+                    )
+                )
 
         if doc_audit.name_matches_landlord is True:
             score += 15
@@ -448,52 +653,45 @@ Return strict JSON:
             )
         elif doc_audit.name_matches_landlord is False:
             score -= 30
+            msg = doc_audit.notes or f"Uploaded document belongs to '{doc_audit.extracted_owner_name}', not '{landlord_name}'."
             flags.append(
                 TrustFlag(
                     severity="red",
                     category="identity",
                     title="CRITICAL: Owner Name Mismatch",
-                    detail=doc_audit.notes or f"Uploaded document belongs to '{doc_audit.extracted_owner_name}', not '{landlord_name}'.",
+                    detail=msg,
+                )
+            )
+            policy_violations.append(
+                PolicyViolation(
+                    code="POL-03_DOC_OR_IDENTITY_MISMATCH",
+                    title="Landlord Name Does Not Match Document",
+                    detail=msg,
+                    action_required="Ensure Landlord Name matches the name on your uploaded ID/Deed/Utility bill.",
                 )
             )
 
         if doc_audit.location_matches_listing is False:
             score -= 20
+            msg = f"Document references '{doc_audit.extracted_location}', conflicting with '{neighborhood}'."
             flags.append(
                 TrustFlag(
                     severity="red",
                     category="location",
                     title="Document Address Mismatch",
-                    detail=f"Document references '{doc_audit.extracted_location}', conflicting with '{neighborhood}'.",
+                    detail=msg,
+                )
+            )
+            policy_violations.append(
+                PolicyViolation(
+                    code="POL-03_DOC_OR_IDENTITY_MISMATCH",
+                    title="Document Address Conflicts With Listing",
+                    detail=msg,
+                    action_required="Verify property address/LGA matches the uploaded title or utility document.",
                 )
             )
 
-        # 2. Photo & Scam Warning checks
-        if photo_audit.watermark_or_reused_detected or not photo_audit.authentic_appearance:
-            score -= 25
-            flags.append(
-                TrustFlag(
-                    severity="red",
-                    category="photo",
-                    title="Suspicious / Recycled Photo Detected",
-                    detail=photo_audit.notes or "Image shows watermark or external screenshot cues.",
-                )
-            )
-        else:
-            score += 8
-
-        if photo_audit.dispute_or_demolition_sign_detected:
-            score -= 35
-            flags.append(
-                TrustFlag(
-                    severity="red",
-                    category="photo",
-                    title="Wall Dispute / Demolition Marking Flagged",
-                    detail="Detected 'NOT FOR SALE / DISPUTE' or structural warning markings on property.",
-                )
-            )
-
-        # 3. Upfront inspection fee scam check in description
+        # Prohibited Upfront Fee Check
         desc_lower = f"{title} {description}".lower()
         if any(phrase in desc_lower for phrase in ["inspection fee", "pay before", "form fee", "registration fee", "send transport"]):
             score -= 25
@@ -505,8 +703,16 @@ Return strict JSON:
                     detail="ZeroAgent NG forbids inspection or form fees prior to viewing.",
                 )
             )
+            policy_violations.append(
+                PolicyViolation(
+                    code="POL-04_PROHIBITED_UPFRONT_FEE",
+                    title="Prohibited Upfront Fee Mentioned",
+                    detail="Description requests an inspection, form, or transport fee prior to viewing.",
+                    action_required="Remove all upfront fee demands—viewings on ZeroAgent NG must be 100% free.",
+                )
+            )
 
-        # 4. Pricing anomaly & coaching
+        # Pricing Anomaly & Coaching
         if variance_pct <= -60 and not is_distress_or_scrap and not doc_audit.name_matches_landlord:
             assessment = "Suspicious Bait Price"
             score -= 20
@@ -519,6 +725,14 @@ Return strict JSON:
                     category="pricing",
                     title=f"{abs(variance_pct)}% Bait-Price Anomaly",
                     detail=coaching_tip,
+                )
+            )
+            policy_violations.append(
+                PolicyViolation(
+                    code="POL-05_BAIT_PRICE_OR_DISPUTE",
+                    title="Suspicious Below-Market Bait Pricing",
+                    detail=coaching_tip,
+                    action_required="Adjust asking price closer to area range or attach distress proof & matching ID.",
                 )
             )
         elif is_distress_or_scrap and price_ngn <= b_median:
@@ -575,22 +789,42 @@ Return strict JSON:
             )
 
         trust_score = max(5, min(98, score))
+        if vision_unverified_real_photo:
+            trust_score = min(trust_score, 55)
+
         red_count = sum(1 for f in flags if f.severity == "red")
 
         if red_count >= 2 or trust_score < 45:
             tier = VerificationTier.QUARANTINED
-            next_step = "BLOCKED BY AI SHIELD: Do NOT pay inspection or deposit fees. Resolve mismatched documents/warnings."
-        elif trust_score >= 88 and ("Registered Survey Plan" in submitted_doc_types or "C of O" in submitted_doc_types) and doc_audit.name_matches_landlord:
+            next_step = "BLOCKED BY ZEROAGENT POLICY: Held privately on Landlord Portal until flagged issues are fixed."
+        elif (
+            len(policy_violations) == 0
+            and trust_score >= 88
+            and ("Registered Survey Plan" in submitted_doc_types or "C of O" in submitted_doc_types)
+            and doc_audit.name_matches_landlord is True
+        ):
             tier = VerificationTier.REGISTRY_VERIFIED
             next_step = "Passed AI & title consistency checks. Confirm Survey Plan coordinates at State Lands Registry before final closing."
-        elif trust_score >= 68:
+        elif len(policy_violations) == 0 and trust_score >= 68:
             tier = VerificationTier.AI_PRE_SCREENED
-            next_step = "Safe to inspect physically for free. Never transfer money before seeing interior and generating Direct Agreement."
+            next_step = "Published to buyers. Free physical inspection required before any payment."
         else:
             tier = VerificationTier.NEEDS_REVIEW
-            next_step = "Upload matching owner ID + utility bill/survey plan to upgrade to AI Pre-Screened."
+            next_step = "Saved privately on Landlord Portal. Fix the listed verification requirements and click 'Fix & Re-Verify' to publish."
 
-        return VerificationReport(
+        visibility = (
+            "public"
+            if (
+                len(policy_violations) == 0
+                and tier in {VerificationTier.AI_PRE_SCREENED, VerificationTier.REGISTRY_VERIFIED}
+                and photo_audit.is_valid_real_estate_photo
+                and photo_audit.matches_claimed_property_type
+                and doc_audit.has_real_document_evidence
+            )
+            else "landlord_only"
+        )
+
+        report = VerificationReport(
             trust_score=trust_score,
             tier=tier,
             ai_mode=ai_mode,  # type: ignore[arg-type]
@@ -611,8 +845,10 @@ Return strict JSON:
             flood_risk_level=benchmark["flood_risk"],  # type: ignore[arg-type]
             flood_risk_note=benchmark["flood_note"],
             flags=flags,
+            policy_violations=policy_violations,
             next_verification_step=next_step,
         )
+        return report, visibility
 
     def _fallback_audit(
         self,
@@ -626,12 +862,13 @@ Return strict JSON:
         submitted_doc_types: list[str],
         document_text_or_notes: str,
         is_distress_or_scrap: bool,
+        has_uploaded_photos: bool = False,
+        has_doc_images: bool = False,
     ) -> tuple[DocumentAudit, PhotoAudit, RepairEstimate]:
         doc_text = document_text_or_notes.strip()
         doc_lower = doc_text.lower()
         desc_lower = description.lower()
 
-        # Check explicit mismatch keywords or name comparison
         owner_match: Optional[bool] = None
         extracted_owner: Optional[str] = None
         extracted_loc: Optional[str] = None
@@ -642,7 +879,6 @@ Return strict JSON:
             extracted_ref = ref_match.group(1)
 
         if doc_text:
-            # Look for "owner: ..." pattern
             own_m = re.search(r"(?:owner|name)\s*[:=-]\s*([A-Za-z .'-]{3,40})", doc_text, re.I)
             if own_m:
                 extracted_owner = own_m.group(1).strip()
@@ -656,9 +892,6 @@ Return strict JSON:
             elif "mismatch" in doc_lower or "different owner" in doc_lower:
                 owner_match = False
                 extracted_owner = "Unmatched Third Party"
-            elif submitted_doc_types:
-                owner_match = True
-                extracted_owner = landlord_name
 
             loc_m = re.search(r"(?:address|location|lga)\s*[:=-]\s*([A-Za-z0-9 ,/'-]{3,50})", doc_text, re.I)
             if loc_m:
@@ -671,17 +904,14 @@ Return strict JSON:
                 loc_match = True
         else:
             loc_match = None
-            if submitted_doc_types:
-                extracted_owner = landlord_name
-                extracted_loc = f"{neighborhood}, {lga}"
-                owner_match = True
-                loc_match = True
 
         watermark_flag = any(w in desc_lower or w in doc_lower for w in ["watermark", "cropped", "jiji", "screenshot"])
         dispute_flag = any(w in desc_lower or w in doc_lower for w in ["not for sale", "in dispute", "court case", "caveat emptor", "demolition mark"])
 
         doc_audit = DocumentAudit(
             submitted_doc_types=submitted_doc_types,
+            has_real_document_evidence=bool(doc_text) or has_doc_images,
+            is_valid_document_image=None,
             extracted_owner_name=extracted_owner,
             extracted_location=extracted_loc,
             extracted_reference_id=extracted_ref,
@@ -689,12 +919,15 @@ Return strict JSON:
             location_matches_listing=loc_match,
             notes=(
                 "Document fields cross-checked against landlord profile and location."
-                if doc_text or submitted_doc_types
-                else "No supporting document text or scan supplied yet."
+                if doc_text
+                else "No supporting document scan or reference text supplied."
             ),
         )
         photo_audit = PhotoAudit(
             authentic_appearance=not watermark_flag,
+            is_valid_real_estate_photo=not has_uploaded_photos,  # Real uploaded photos require Vision confirmation
+            detected_photo_subject="pending live Vision AI check" if has_uploaded_photos else None,
+            is_screenshot_or_downloaded=watermark_flag,
             watermark_or_reused_detected=watermark_flag,
             dispute_or_demolition_sign_detected=dispute_flag,
             matches_claimed_property_type=True,
@@ -708,7 +941,9 @@ Return strict JSON:
             notes=(
                 "Warning: external screenshot or dispute cues flagged."
                 if (watermark_flag or dispute_flag)
-                else "Photos passed consistency & wall-warning pre-screening."
+                else "Uploaded photo queued for Vision AI inspection."
+                if has_uploaded_photos
+                else "Text-only demo audit completed."
             ),
         )
         repair_est = RepairEstimate()

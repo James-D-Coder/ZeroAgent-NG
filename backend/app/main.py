@@ -27,7 +27,7 @@ from app.models import (
     SearchResponse,
 )
 from app.services.ai_engine import VeriShelterAI
-from app.storage import ListingStore
+from app.storage import ListingStore, compute_photo_hashes
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
@@ -74,21 +74,30 @@ def health_check() -> dict:
 
 @app.get("/api/benchmarks")
 def get_benchmarks() -> dict:
-    all_listings = store.list_all(include_quarantined=True)
-    active = [
-        item for item in all_listings if item.verification.tier.value != "High Scam Risk — Quarantined"
-    ]
+    all_listings = store.list_all(
+        include_quarantined=True,
+        include_unavailable=True,
+        include_landlord_only=True,
+    )
+    public_available = store.list_all(
+        include_quarantined=False,
+        include_unavailable=False,
+        include_landlord_only=False,
+    )
     quarantined = [
         item for item in all_listings if item.verification.tier.value == "High Scam Risk — Quarantined"
     ]
-    total_agent_saved = sum(item.verification.pricing_audit.estimated_agent_fee_saved_ngn for item in active)
+    total_agent_saved = sum(
+        item.verification.pricing_audit.estimated_agent_fee_saved_ngn for item in public_available
+    )
     return {
         "areas": AREA_BENCHMARKS,
         "impact": {
-            "verified_or_prescreened_count": len(active),
+            "verified_or_prescreened_count": len(public_available),
             "scams_quarantined_count": len(quarantined),
             "total_agent_fees_saved_ngn": total_agent_saved,
             "states_covered": sorted({a["state"] for a in AREA_BENCHMARKS}),
+            "available_states": sorted({item.state for item in public_available}),
         },
     }
 
@@ -97,6 +106,7 @@ def get_benchmarks() -> dict:
 def list_listings(
     include_quarantined: bool = False,
     include_unavailable: bool = False,
+    include_landlord_only: bool = False,
     state: Optional[str] = None,
     deal_type: Optional[DealType] = None,
     max_price_ngn: Optional[int] = None,
@@ -104,6 +114,7 @@ def list_listings(
     items = store.list_all(
         include_quarantined=include_quarantined,
         include_unavailable=include_unavailable,
+        include_landlord_only=include_landlord_only,
     )
     if state and state.lower() != "all":
         items = [x for x in items if state.lower() in x.state.lower()]
@@ -195,11 +206,13 @@ async def verify_and_publish_listing(
 
     prop_img_tuples: list[tuple[bytes, str]] = []
     saved_urls: list[str] = []
+    photo_hashes: list[str] = []
 
     for photo in property_photos:
         content = await photo.read()
         if content:
             prop_img_tuples.append((content, photo.content_type or "image/jpeg"))
+            photo_hashes.extend(compute_photo_hashes(content))
             saved_urls.append(store.save_upload(content, photo.filename or "property.jpg"))
 
     doc_img_tuples: list[tuple[bytes, str]] = []
@@ -209,15 +222,17 @@ async def verify_and_publish_listing(
             doc_img_tuples.append((content, doc_file.content_type or "image/jpeg"))
 
     if not saved_urls:
-        # Provide matching local fallback illustration when landlord submits text-only demo
         if deal_type == DealType.BUY_LAND:
-            saved_urls = ["/uploads/samples/akpabuyo-land.svg"]
+            saved_urls = ["/images/listings/akpabuyo-land.jpg"]
+        elif deal_type == DealType.BUY_HOUSE:
+            saved_urls = ["/images/listings/calabar-bungalow.jpg"]
         elif is_distress_or_scrap:
-            saved_urls = ["/uploads/samples/calabar-scrap.svg"]
+            saved_urls = ["/images/listings/calabar-fixer.jpg"]
         else:
-            saved_urls = ["/uploads/samples/ikorodu-flat.svg"]
+            saved_urls = ["/images/listings/ikorodu-flat.jpg"]
 
-    report = ai_engine.verify_listing(
+    dup_title = store.find_duplicate_photo(photo_hashes)
+    report, visibility = ai_engine.verify_listing(
         title=title,
         description=description,
         state=state,
@@ -233,9 +248,10 @@ async def verify_and_publish_listing(
         is_distress_or_scrap=is_distress_or_scrap,
         property_images=prop_img_tuples,
         doc_images=doc_img_tuples,
+        duplicate_photo_title=dup_title,
     )
 
-    if report.tier.value == "High Scam Risk — Quarantined" and "/uploads/samples/ajah-scam-demo.svg" not in saved_urls and not property_photos:
+    if report.tier.value == "High Scam Risk — Quarantined" and not property_photos:
         saved_urls = ["/uploads/samples/ajah-scam-demo.svg"]
 
     price_unit = "outright" if deal_type in {DealType.BUY_HOUSE, DealType.BUY_LAND} else "per_year"
@@ -260,10 +276,97 @@ async def verify_and_publish_listing(
         is_distress_or_scrap=is_distress_or_scrap,
         amenities=amenities or ["Zero Agent Fee", "Direct Landlord"],
         image_urls=saved_urls,
+        photo_hashes=photo_hashes,
+        visibility=visibility,  # type: ignore[arg-type]
         created_at=datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds"),
         verification=report,
     )
     return store.add_listing(listing)
+
+
+@app.post("/api/listings/{listing_id}/reverify", response_model=Listing)
+async def reverify_listing(
+    listing_id: str,
+    title: Optional[str] = Form(None),
+    description: Optional[str] = Form(None),
+    price_ngn: Optional[int] = Form(None),
+    submitted_doc_types_json: Optional[str] = Form(None),
+    document_text_or_notes: str = Form(""),
+    property_photos: list[UploadFile] = File(default=[]),
+    document_photos: list[UploadFile] = File(default=[]),
+) -> Listing:
+    existing = store.get_by_id(listing_id)
+    if not existing:
+        raise HTTPException(status_code=404, detail="Listing not found")
+
+    new_title = (title or existing.title).strip()
+    new_desc = (description or existing.description).strip()
+    new_price = price_ngn if price_ngn is not None else existing.price_ngn
+    if submitted_doc_types_json:
+        try:
+            doc_types = [str(x) for x in json.loads(submitted_doc_types_json)]
+        except Exception:
+            doc_types = existing.verification.document_audit.submitted_doc_types
+    else:
+        doc_types = existing.verification.document_audit.submitted_doc_types
+
+    prop_img_tuples: list[tuple[bytes, str]] = []
+    saved_urls = list(existing.image_urls)
+    photo_hashes = list(existing.photo_hashes)
+
+    uploaded_props = [p for p in property_photos if p.filename]
+    if uploaded_props:
+        new_urls: list[str] = []
+        new_hashes: list[str] = []
+        for photo in uploaded_props:
+            content = await photo.read()
+            if content:
+                prop_img_tuples.append((content, photo.content_type or "image/jpeg"))
+                new_hashes.extend(compute_photo_hashes(content))
+                new_urls.append(store.save_upload(content, photo.filename or "property.jpg"))
+        if new_urls:
+            saved_urls = new_urls
+            photo_hashes = new_hashes
+
+    doc_img_tuples: list[tuple[bytes, str]] = []
+    for doc_file in document_photos:
+        content = await doc_file.read()
+        if content:
+            doc_img_tuples.append((content, doc_file.content_type or "image/jpeg"))
+
+    dup_title = store.find_duplicate_photo(photo_hashes, exclude_listing_id=existing.id)
+    report, visibility = ai_engine.verify_listing(
+        title=new_title,
+        description=new_desc,
+        state=existing.state,
+        lga=existing.lga,
+        neighborhood=existing.neighborhood,
+        deal_type=existing.deal_type,
+        property_type=existing.property_type,
+        bedrooms=existing.bedrooms,
+        price_ngn=new_price,
+        landlord_name=existing.landlord_name,
+        submitted_doc_types=doc_types,
+        document_text_or_notes=document_text_or_notes,
+        is_distress_or_scrap=existing.is_distress_or_scrap,
+        property_images=prop_img_tuples,
+        doc_images=doc_img_tuples,
+        duplicate_photo_title=dup_title,
+    )
+
+    updated = existing.model_copy(
+        update={
+            "title": new_title,
+            "description": new_desc,
+            "price_ngn": new_price,
+            "image_urls": saved_urls,
+            "photo_hashes": photo_hashes,
+            "visibility": visibility,
+            "verification": report,
+        }
+    )
+    saved = store.replace_listing(updated)
+    return saved or updated
 
 
 @app.post("/api/agreements/generate", response_model=AgreementResponse)

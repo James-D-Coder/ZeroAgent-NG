@@ -14,6 +14,7 @@ import {
   Mic,
   MicOff,
   Plus,
+  RefreshCw,
   ShieldAlert,
   Trash2,
   Upload,
@@ -25,6 +26,7 @@ import {
   deleteListing,
   fetchListings,
   formatNaira,
+  reverifyListing,
   updateListingStatus,
   verifyAndPublishListing,
 } from "@/lib/api";
@@ -62,22 +64,22 @@ const DEMO_PRESETS: DemoPreset[] = [
     isScrap: true,
   },
   {
-    label: "Akpabuyo Verified Cheap Land",
+    label: "Enugu Direct 2-Bed Flat (Dynamic State Demo)",
     rawInput:
-      "600sqm dry upland plot for Ikot Nakanda Akpabuyo, beacon pillars dey, Registered Survey Plan and community excision ready. Urgent cash sale 650k direct owner.",
-    landlordName: "Madam Grace Ekpenyong",
-    landlordPhone: "+234 805 112 9904",
-    docTypes: ["Registered Survey Plan", "Family/Community Excision", "NIN Slip"],
-    docNotes: "Owner: Grace Ekpenyong | Location: Ikot Nakanda, Akpabuyo | Ref: CRS/SUR/AKP/2024/118",
-    state: "Cross River",
-    lga: "Akpabuyo",
-    neighborhood: "Akpabuyo / Ikot Nakanda",
-    dealType: "buy_land",
-    price: 650000,
-    isScrap: true,
+      "Clean 2 bedroom flat in Independence Layout Enugu, fenced compound, borehole water, 420k per year direct owner.",
+    landlordName: "Mrs. Chidinma Okafor",
+    landlordPhone: "+234 806 882 1044",
+    docTypes: ["NIN Slip", "C of O", "Utility Bill"],
+    docNotes: "Owner: Chidinma Okafor | Address: Independence Layout, Enugu | Ref: ENU-COFO-771",
+    state: "Enugu",
+    lga: "Enugu North",
+    neighborhood: "Independence Layout",
+    dealType: "rent",
+    price: 420000,
+    isScrap: false,
   },
   {
-    label: "Fake Scam Listing Test (Demo Block)",
+    label: "Fake Scam Listing Test (Policy Hold Demo)",
     rawInput:
       "Giveaway 3 bedroom duplex in Ajah Lekki 220k per year! Send 20k inspection fee before viewing. Cropped screenshot from jiji.",
     landlordName: "Agent Chinedu (Unverified)",
@@ -103,6 +105,25 @@ const DOC_OPTIONS = [
   "Family/Community Excision",
 ];
 
+const NIGERIA_STATE_SUGGESTIONS = [
+  "Cross River",
+  "Lagos",
+  "FCT Abuja",
+  "Rivers",
+  "Enugu",
+  "Ogun",
+  "Oyo",
+  "Akwa Ibom",
+  "Anambra",
+  "Delta",
+  "Edo",
+  "Imo",
+  "Kaduna",
+  "Kano",
+  "Abia",
+  "Plateau",
+];
+
 export default function LandlordPortalPage() {
   const [portalTab, setPortalTab] = useState<"manage" | "upload">("upload");
 
@@ -114,6 +135,14 @@ export default function LandlordPortalPage() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [manageNotice, setManageNotice] = useState("");
   const [refreshNonce, setRefreshNonce] = useState(0);
+
+  // Fix & Re-Verify drawer state
+  const [fixingId, setFixingId] = useState<string | null>(null);
+  const [fixPrice, setFixPrice] = useState<number>(0);
+  const [fixDocNotes, setFixDocNotes] = useState("");
+  const [fixPropPhotos, setFixPropPhotos] = useState<File[]>([]);
+  const [fixDocPhotos, setFixDocPhotos] = useState<File[]>([]);
+  const [reverifyBusy, setReverifyBusy] = useState(false);
 
   // Upload 3-Step Wizard state
   const [step, setStep] = useState<1 | 2 | 3>(1);
@@ -151,7 +180,11 @@ export default function LandlordPortalPage() {
 
   useEffect(() => {
     let active = true;
-    fetchListings({ include_quarantined: true, include_unavailable: true })
+    fetchListings({
+      include_quarantined: true,
+      include_unavailable: true,
+      include_landlord_only: true,
+    })
       .then(({ listings }) => {
         if (active) setMyListings(listings);
       })
@@ -174,7 +207,7 @@ export default function LandlordPortalPage() {
       setManageNotice(
         nextStatus === "rented_or_sold"
           ? `"${item.title}" hidden from buyers (marked Rented/Sold).`
-          : `"${item.title}" is now live for buyers again.`
+          : `"${item.title}" is now available again.`
       );
     } catch {
       setManageNotice("Could not update property availability.");
@@ -195,6 +228,41 @@ export default function LandlordPortalPage() {
       setManageNotice("Could not delete property.");
     } finally {
       setBusyId(null);
+    }
+  };
+
+  const openFixDrawer = (item: Listing) => {
+    setFixingId(item.id);
+    setFixPrice(item.price_ngn);
+    setFixDocNotes(item.verification.document_audit.notes || "");
+    setFixPropPhotos([]);
+    setFixDocPhotos([]);
+  };
+
+  const handleReverifySubmit = async (item: Listing) => {
+    setReverifyBusy(true);
+    setManageNotice("");
+    try {
+      const fd = new FormData();
+      fd.append("price_ngn", String(fixPrice || item.price_ngn));
+      fd.append("document_text_or_notes", fixDocNotes);
+      for (const f of fixPropPhotos) fd.append("property_photos", f);
+      for (const f of fixDocPhotos) fd.append("document_photos", f);
+
+      const updated = await reverifyListing(item.id, fd);
+      setMyListings((prev) => prev.map((x) => (x.id === item.id ? updated : x)));
+      if (updated.visibility === "public") {
+        setFixingId(null);
+        setManageNotice(`"${updated.title}" passed AI verification and is now LIVE to buyers!`);
+      } else {
+        setManageNotice(
+          `"${updated.title}" still has policy items to fix before going public—review the updated reasons below.`
+        );
+      }
+    } catch (err) {
+      setManageNotice(err instanceof Error ? err.message : "Re-verification failed");
+    } finally {
+      setReverifyBusy(false);
     }
   };
 
@@ -339,9 +407,12 @@ export default function LandlordPortalPage() {
     return (
       item.landlord_name.toLowerCase().includes(q) ||
       item.title.toLowerCase().includes(q) ||
-      item.neighborhood.toLowerCase().includes(q)
+      item.neighborhood.toLowerCase().includes(q) ||
+      item.state.toLowerCase().includes(q)
     );
   });
+
+  const policyHoldCount = myListings.filter((x) => x.visibility === "landlord_only").length;
 
   return (
     <div className="mx-auto max-w-4xl px-4 sm:px-6 py-8 space-y-6">
@@ -350,7 +421,7 @@ export default function LandlordPortalPage() {
         <div className="space-y-1">
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">Landlord Portal</h1>
           <p className="text-sm text-slate-500">
-            Upload verified properties, mark units rented or sold, or remove listings anytime.
+            Instant AI verification upon upload. Listings failing checks stay private here until resolved.
           </p>
         </div>
 
@@ -376,12 +447,17 @@ export default function LandlordPortalPage() {
                 : "text-slate-600 hover:text-slate-900"
             }`}
           >
-            Manage Properties ({myListings.length})
+            <span>Manage Properties ({myListings.length})</span>
+            {policyHoldCount > 0 && (
+              <span className="rounded-full bg-amber-400 text-slate-950 px-1.5 py-0.2 text-[10px] font-bold">
+                {policyHoldCount} hold
+              </span>
+            )}
           </button>
         </div>
       </div>
 
-      {/* TAB 1: MANAGE / DELETE / MARK RENTED-SOLD */}
+      {/* TAB 1: MANAGE / FIX & RE-VERIFY / DELETE */}
       {portalTab === "manage" && (
         <section className="animate-fade-up space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -389,16 +465,16 @@ export default function LandlordPortalPage() {
               type="text"
               value={ownerFilter}
               onChange={(e) => setOwnerFilter(e.target.value)}
-              placeholder="Filter by owner name, title, or area..."
+              placeholder="Filter by owner, state, title, or area..."
               className="sm:w-80 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm focus:outline-none focus:border-[#0b4f3a]"
             />
             <span className="text-xs text-slate-500">
-              Buyers on the home page only see <strong>Available</strong>, non-quarantined units.
+              Only <strong>Public · Available</strong> properties are visible on the Buyer Marketplace.
             </span>
           </div>
 
           {manageNotice && (
-            <div className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-medium text-slate-700">
+            <div className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-medium text-slate-800">
               {manageNotice}
             </div>
           )}
@@ -424,94 +500,211 @@ export default function LandlordPortalPage() {
             <div className="space-y-3">
               {visibleManaged.map((item) => {
                 const isUnavailable = item.status === "rented_or_sold";
-                const isQuarantined = item.verification.tier === "High Scam Risk — Quarantined";
+                const isPrivateHold = item.visibility === "landlord_only";
+                const violations = item.verification.policy_violations || [];
+                const isFixing = fixingId === item.id;
+
                 return (
                   <div
                     key={item.id}
-                    className="rounded-2xl border border-slate-200 bg-white p-4 flex flex-col md:flex-row md:items-center justify-between gap-4"
+                    className={`rounded-2xl border bg-white p-4 space-y-3 ${
+                      isPrivateHold ? "border-amber-300" : "border-slate-200"
+                    }`}
                   >
-                    <div className="flex items-start gap-3.5">
-                      <img
-                        src={assetUrl(item.image_urls[0] || "")}
-                        alt={item.title}
-                        className="w-20 h-16 rounded-xl object-cover border border-slate-200 shrink-0 bg-slate-100"
-                      />
-                      <div className="space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <TrustBadge
-                            tier={item.verification.tier}
-                            score={item.verification.trust_score}
-                          />
-                          <span
-                            className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${
-                              isUnavailable
-                                ? "bg-slate-100 text-slate-600 border-slate-200"
-                                : "bg-emerald-50 text-emerald-800 border-emerald-200"
-                            }`}
-                          >
-                            {isUnavailable ? "Hidden (Rented / Sold)" : "Live to Buyers"}
-                          </span>
+                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                      <div className="flex items-start gap-3.5">
+                        <img
+                          src={assetUrl(item.image_urls[0] || "")}
+                          alt={item.title}
+                          className="w-20 h-16 rounded-xl object-cover border border-slate-200 shrink-0 bg-slate-100"
+                        />
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <TrustBadge
+                              tier={item.verification.tier}
+                              score={item.verification.trust_score}
+                            />
+                            {isPrivateHold ? (
+                              <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full border bg-amber-50 text-amber-900 border-amber-200">
+                                Hidden from Buyers · Action Required
+                              </span>
+                            ) : (
+                              <span
+                                className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${
+                                  isUnavailable
+                                    ? "bg-slate-100 text-slate-600 border-slate-200"
+                                    : "bg-emerald-50 text-emerald-800 border-emerald-200"
+                                }`}
+                              >
+                                {isUnavailable ? "Hidden (Rented / Sold)" : "Public · Live to Buyers"}
+                              </span>
+                            )}
+                          </div>
+                          <h3 className="text-sm font-bold text-slate-900">{item.title}</h3>
+                          <p className="text-xs text-slate-500">
+                            {formatNaira(item.price_ngn)}{" "}
+                            {item.price_unit === "per_year" ? "/ yr" : "outright"} · {item.state} · Owner:{" "}
+                            <span className="font-medium text-slate-700">{item.landlord_name}</span>
+                          </p>
                         </div>
-                        <h3 className="text-sm font-bold text-slate-900">{item.title}</h3>
-                        <p className="text-xs text-slate-500">
-                          {formatNaira(item.price_ngn)}{" "}
-                          {item.price_unit === "per_year" ? "/ yr" : "outright"} · Owner:{" "}
-                          <span className="font-medium text-slate-700">{item.landlord_name}</span>
-                        </p>
                       </div>
-                    </div>
 
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      {!isQuarantined && (
-                        <button
-                          type="button"
-                          disabled={busyId === item.id}
-                          onClick={() => handleToggleAvailability(item)}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 transition cursor-pointer disabled:opacity-50"
-                        >
-                          {isUnavailable ? (
-                            <>
-                              <Eye className="w-3.5 h-3.5" />
-                              Relist Available
-                            </>
-                          ) : (
-                            <>
-                              <EyeOff className="w-3.5 h-3.5" />
-                              Mark Rented / Sold
-                            </>
-                          )}
-                        </button>
-                      )}
-
-                      {confirmDeleteId === item.id ? (
-                        <div className="inline-flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        {isPrivateHold ? (
+                          <button
+                            type="button"
+                            onClick={() => (isFixing ? setFixingId(null) : openFixDrawer(item))}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-[#0b4f3a] hover:bg-[#083d2d] text-white px-3 py-1.5 text-xs font-semibold transition cursor-pointer"
+                          >
+                            <RefreshCw className="w-3.5 h-3.5" />
+                            {isFixing ? "Close Fix Panel" : "Fix & Re-Verify"}
+                          </button>
+                        ) : (
                           <button
                             type="button"
                             disabled={busyId === item.id}
-                            onClick={() => handleDelete(item)}
-                            className="rounded-lg bg-red-700 hover:bg-red-800 text-white px-3 py-1.5 text-xs font-semibold cursor-pointer"
+                            onClick={() => handleToggleAvailability(item)}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 transition cursor-pointer disabled:opacity-50"
                           >
-                            Confirm Delete
+                            {isUnavailable ? (
+                              <>
+                                <Eye className="w-3.5 h-3.5" />
+                                Relist Available
+                              </>
+                            ) : (
+                              <>
+                                <EyeOff className="w-3.5 h-3.5" />
+                                Mark Rented / Sold
+                              </>
+                            )}
                           </button>
+                        )}
+
+                        {confirmDeleteId === item.id ? (
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={busyId === item.id}
+                              onClick={() => handleDelete(item)}
+                              className="rounded-lg bg-red-700 hover:bg-red-800 text-white px-3 py-1.5 text-xs font-semibold cursor-pointer"
+                            >
+                              Confirm Delete
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(null)}
+                              className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-600 cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
                           <button
                             type="button"
-                            onClick={() => setConfirmDeleteId(null)}
-                            className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-600 cursor-pointer"
+                            onClick={() => setConfirmDeleteId(item.id)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-red-200 hover:bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 transition cursor-pointer"
                           >
-                            Cancel
+                            <Trash2 className="w-3.5 h-3.5" />
+                            Delete
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Exact AI Failure Reasons & Policy Codes */}
+                    {isPrivateHold && violations.length > 0 && (
+                      <div className="rounded-xl bg-amber-50/70 border border-amber-200 p-3.5 space-y-2 text-xs">
+                        <div className="font-bold text-amber-950">
+                          Why this listing is held privately (ZeroAgent Verification Policy):
+                        </div>
+                        {violations.map((v, idx) => (
+                          <div
+                            key={`${v.code}-${idx}`}
+                            className="bg-white rounded-lg border border-amber-200/80 p-2.5 space-y-0.5 text-slate-700"
+                          >
+                            <div>
+                              <span className="font-mono font-bold text-red-700">[{v.code}]</span>{" "}
+                              <strong className="text-slate-900">{v.title}:</strong> {v.detail}
+                            </div>
+                            <div className="text-[#0b4f3a] font-medium">
+                              Required fix: {v.action_required}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Inline Fix & Re-Verify Form */}
+                    {isFixing && (
+                      <div className="animate-fade-up rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3 text-xs">
+                        <div className="font-bold text-slate-900">
+                          Update Proof &amp; Re-Run Instant AI Verification
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label className="block font-medium text-slate-600 mb-1">
+                              Asking Price (₦)
+                            </label>
+                            <input
+                              type="number"
+                              value={fixPrice}
+                              onChange={(e) => setFixPrice(Number(e.target.value))}
+                              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
+                            />
+                          </div>
+                          <div>
+                            <label className="block font-medium text-slate-600 mb-1">
+                              Document Reference / Owner Notes
+                            </label>
+                            <input
+                              type="text"
+                              value={fixDocNotes}
+                              onChange={(e) => setFixDocNotes(e.target.value)}
+                              placeholder="Owner: Full Name | Ref: Survey / Meter ID"
+                              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
+                            />
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <label className="flex items-center justify-center gap-2 rounded-lg border border-dashed border-slate-300 bg-white p-2.5 cursor-pointer hover:border-[#0b4f3a]">
+                            <Camera className="w-4 h-4 text-slate-500" />
+                            <span>
+                              New Property Photos ({fixPropPhotos.length} selected)
+                            </span>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              multiple
+                              className="hidden"
+                              onChange={(e) => setFixPropPhotos(Array.from(e.target.files || []))}
+                            />
+                          </label>
+                          <label className="flex items-center justify-center gap-2 rounded-lg border border-dashed border-slate-300 bg-white p-2.5 cursor-pointer hover:border-[#0b4f3a]">
+                            <Upload className="w-4 h-4 text-slate-500" />
+                            <span>
+                              Ownership / ID Scan ({fixDocPhotos.length} selected)
+                            </span>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              multiple
+                              className="hidden"
+                              onChange={(e) => setFixDocPhotos(Array.from(e.target.files || []))}
+                            />
+                          </label>
+                        </div>
+                        <div className="flex justify-end">
+                          <button
+                            type="button"
+                            disabled={reverifyBusy}
+                            onClick={() => handleReverifySubmit(item)}
+                            className="rounded-lg bg-[#0b4f3a] hover:bg-[#083d2d] text-white px-4 py-2 font-semibold cursor-pointer disabled:opacity-60"
+                          >
+                            {reverifyBusy ? "Re-Verifying..." : "Submit & Re-Verify Now"}
                           </button>
                         </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteId(item.id)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-red-200 hover:bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 transition cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          Delete
-                        </button>
-                      )}
-                    </div>
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -525,7 +718,7 @@ export default function LandlordPortalPage() {
         <div className="space-y-5">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-medium text-slate-500">
-              Complete the 3 steps below to verify and publish directly to buyers.
+              Complete the 3 steps below. New Nigerian states added here automatically unlock in Buyer Search.
             </span>
             <div className="relative">
               <button
@@ -541,7 +734,7 @@ export default function LandlordPortalPage() {
                 />
               </button>
               {samplesOpen && (
-                <div className="absolute right-0 mt-1.5 w-64 rounded-xl border border-slate-200 bg-white shadow-lg p-1.5 z-20 space-y-0.5">
+                <div className="absolute right-0 mt-1.5 w-72 rounded-xl border border-slate-200 bg-white shadow-lg p-1.5 z-20 space-y-0.5">
                   {DEMO_PRESETS.map((preset) => (
                     <button
                       key={preset.label}
@@ -613,7 +806,7 @@ export default function LandlordPortalPage() {
                 rows={4}
                 value={rawInput}
                 onChange={(e) => setRawInput(e.target.value)}
-                placeholder="e.g. '2 bedroom flat in Ikot Ansa Calabar, borehole dey, prepaid meter dey, 320k per year urgent. No agent fee.'"
+                placeholder="e.g. '2 bedroom flat in Independence Layout Enugu, borehole dey, 420k per year urgent. No agent fee.'"
                 className="w-full rounded-xl border border-slate-200 p-3 text-sm text-slate-900 focus:outline-none focus:border-[#0b4f3a]"
               />
 
@@ -690,17 +883,23 @@ export default function LandlordPortalPage() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">State</label>
-                  <select
+                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                    State (Type or choose any Nigerian state) *
+                  </label>
+                  <input
+                    type="text"
+                    list="ng-states-list"
+                    required
                     value={state}
                     onChange={(e) => setState(e.target.value)}
+                    placeholder="e.g. Cross River, Lagos, Enugu..."
                     className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm bg-white"
-                  >
-                    <option value="Cross River">Cross River</option>
-                    <option value="Lagos">Lagos</option>
-                    <option value="FCT Abuja">FCT Abuja</option>
-                    <option value="Rivers">Rivers</option>
-                  </select>
+                  />
+                  <datalist id="ng-states-list">
+                    {NIGERIA_STATE_SUGGESTIONS.map((st) => (
+                      <option key={st} value={st} />
+                    ))}
+                  </datalist>
                 </div>
 
                 <div>
@@ -826,7 +1025,7 @@ export default function LandlordPortalPage() {
 
               <div className="space-y-2.5">
                 <label className="block text-xs font-medium text-slate-600">
-                  Select Available Verification Documents
+                  Claimed Verification Documents (Upload a real scan or reference ID below)
                 </label>
                 <div className="flex flex-wrap gap-1.5">
                   {DOC_OPTIONS.map((doc) => {
@@ -863,7 +1062,9 @@ export default function LandlordPortalPage() {
                   <span className="text-xs font-semibold text-slate-800">
                     Property Photos ({propertyPhotos.length})
                   </span>
-                  <span className="text-[11px] text-slate-500">Checked for condition &amp; watermarks</span>
+                  <span className="text-[11px] text-slate-500">
+                    AI blocks non-property &amp; watermarked photos
+                  </span>
                   <input
                     type="file"
                     accept="image/*"
@@ -918,22 +1119,22 @@ export default function LandlordPortalPage() {
           {published && (
             <section
               className={`animate-fade-up rounded-2xl border p-5 space-y-3 ${
-                published.verification.tier === "High Scam Risk — Quarantined"
-                  ? "bg-red-50 border-red-200"
+                published.visibility === "landlord_only"
+                  ? "bg-amber-50 border-amber-300"
                   : "bg-white border-emerald-200"
               }`}
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  {published.verification.tier === "High Scam Risk — Quarantined" ? (
-                    <ShieldAlert className="w-5 h-5 text-red-700" />
+                  {published.visibility === "landlord_only" ? (
+                    <ShieldAlert className="w-5 h-5 text-amber-700" />
                   ) : (
                     <CheckCircle2 className="w-5 h-5 text-[#0b4f3a]" />
                   )}
                   <h3 className="text-sm font-bold text-slate-900">
-                    {published.verification.tier === "High Scam Risk — Quarantined"
-                      ? "Blocked & Quarantined by ZeroAgent AI"
-                      : "Verified & Published"}
+                    {published.visibility === "landlord_only"
+                      ? "Saved Privately — Not Public Yet (Policy Hold)"
+                      : "Verified & Published to Public Buyers"}
                   </h3>
                 </div>
                 <TrustBadge
@@ -942,33 +1143,44 @@ export default function LandlordPortalPage() {
                 />
               </div>
 
-              <p className="text-xs text-slate-600">{published.verification.next_verification_step}</p>
+              <p className="text-xs text-slate-700">{published.verification.next_verification_step}</p>
 
-              <div className="space-y-1.5">
-                {published.verification.flags.map((f, i) => (
-                  <div
-                    key={i}
-                    className="text-xs bg-slate-50 rounded-lg px-3 py-2 border border-slate-200 text-slate-700"
-                  >
-                    <strong className="text-slate-900">{f.title}:</strong> {f.detail}
-                  </div>
-                ))}
-              </div>
+              {(published.verification.policy_violations || []).length > 0 && (
+                <div className="space-y-1.5">
+                  {published.verification.policy_violations?.map((v, i) => (
+                    <div
+                      key={i}
+                      className="text-xs bg-white rounded-lg px-3 py-2 border border-amber-200 text-slate-700"
+                    >
+                      <span className="font-mono font-bold text-red-700">[{v.code}]</span>{" "}
+                      <strong>{v.title}:</strong> {v.detail}{" "}
+                      <span className="text-[#0b4f3a] font-medium">→ {v.action_required}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
 
               <div className="flex flex-wrap gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setPortalTab("manage")}
-                  className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
-                >
-                  Manage in My Properties
-                </button>
-                <Link
-                  href="/"
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 text-white px-4 py-2 text-xs font-semibold hover:bg-slate-800"
-                >
-                  View Buyer Marketplace →
-                </Link>
+                {published.visibility === "landlord_only" ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      openFixDrawer(published);
+                      setPortalTab("manage");
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#0b4f3a] text-white px-4 py-2 text-xs font-semibold cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    Fix &amp; Re-Verify in Manage Properties
+                  </button>
+                ) : (
+                  <Link
+                    href="/"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 text-white px-4 py-2 text-xs font-semibold hover:bg-slate-800"
+                  >
+                    View Buyer Marketplace →
+                  </Link>
+                )}
               </div>
             </section>
           )}

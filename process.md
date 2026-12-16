@@ -175,3 +175,27 @@
   - **Compact Editorial Emerald Hero + Frosted Trust Card (`page.tsx`):** Restored brand warmth with a deep emerald-to-forest hero (`#042b20` → `#0b4f3a`), warm amber search CTA, frosted-glass Trust Guarantee panel, and an overlapping single-row 4-metric bar (`-mt-7`).
   - **Airbnb-Style Property Cards (`ListingCard.tsx`):** Added real photography, subtle gradient scrims, interactive `localStorage` bookmark hearts (`Saved` filter), and tailored bedroom/sqm + flood specs.
   - **Online State Sync (`PwaRegister.tsx`, `api.ts`, `sw.js`):** Dispatched `zeroagent:network-ok` on successful API responses to clear false offline banners and bumped service worker caches to `v3`.
+
+---
+
+## Entry 17 — Added `design/` Studio Prototype & `verification_accuracy_plan.md` Policy Spec
+- **Date/Time:** 2026-12-16 02:39 (+01:00)
+- **User Requests:**
+  1. Never edit production app code until plans are presented and approved.
+  2. Create a dedicated `design/` directory for visual UI/UX prototyping and modeling (Airbnb × Zillow × Cowrywise reference) before modifying React components.
+  3. Save `verification_accuracy_plan.md` in project root incorporating the **Private Landlord Staging Policy**: instant AI verification saves uploads privately to the Landlord Portal (`/landlord`) if they fail real checks—never publishing them to public buyers—and surfaces exact AI failure reasons + Policy Codes (`POL-01`–`POL-05`) with a **Fix & Re-Verify** workflow.
+- **Files Added:** `c:\Users\HOME\hackathon\verification_accuracy_plan.md`, `c:\Users\HOME\hackathon\design\README.md`, and `c:\Users\HOME\hackathon\design\zeroagent-ui-prototype.html` (no production backend/frontend code modified in this step).
+
+---
+
+## Entry 18 — Implemented 5-Layer AI Verification, Private Landlord Policy Hold, Dynamic States & `Buy House` Seed
+- **Date/Time:** 2026-12-16 03:02 (+01:00)
+- **Plan Approved:** `final_implementation_plan.md` approved by user, incorporating dynamic state growth (states appear in Buyer Search automatically as verified sellers add them).
+- **Backend Changes:**
+  - `models.py`, `storage.py`: Added `PolicyViolation`, `visibility` (`"public"` | `"landlord_only"`), `photo_hashes` (`SHA-256` + Pillow `ahash`), `find_duplicate_photo`, `replace_listing`, and strict `public` filtering on buyer routes.
+  - `ai_engine.py`, `main.py`: Added Pillow image validation, labeled multimodal Gemini parts, Gate 0 real-estate subject & type enforcement (`POL-01`), screenshot/duplicate checks (`POL-02`), zero-cheat document evidence rules (`POL-03`), upfront-fee bans (`POL-04`), bait/dispute checks (`POL-05`), safe fallback capping, and `POST /api/listings/{id}/reverify` for **Fix & Re-Verify**.
+  - `nigeria_benchmarks.py`, `seed_listings.py`: Added word-boundary benchmark matching (fixing `"epe"` false match inside `"Independence Layout"`) + nationwide state benchmark fallback and seeded `crs-ikotishie-006` (`Buy House` bungalow with `calabar-bungalow.jpg`) so every menu tab has live properties.
+- **Frontend Changes:**
+  - `page.tsx`, `types.ts`, `api.ts`: Buyer State dropdown populates dynamically from `available_states` in `/api/benchmarks` (so adding e.g. Enugu immediately unlocks Enugu in Buyer Search).
+  - `landlord/page.tsx`: Supports entering any Nigerian state (`datalist` suggestions + free entry), displays **Hidden from Buyers · Action Required** badges with exact `[POL-XX]` reasons, and provides an inline **Fix & Re-Verify** uploader.
+  - `impact/page.tsx`: Added the **ZeroAgent Organizational Enforcement Policy (`POL-01`–`POL-05`)** reference card.

@@ -28,6 +28,29 @@ const SUPPLY_PILLARS = [
   },
 ];
 
+const POLICY_RULES = [
+  {
+    code: "POL-01_NON_PROPERTY_PHOTO",
+    desc: "Gate 0 rejects unrelated images (selfies, shoes, laptops, cars, or room/land mismatches) and holds the listing privately until real property photos are uploaded.",
+  },
+  {
+    code: "POL-02_SCREENSHOT_OR_WATERMARK",
+    desc: "Prohibits cropped classifieds screenshots, external watermarks, and duplicate photos reused across separate owner accounts.",
+  },
+  {
+    code: "POL-03_DOC_OR_IDENTITY_MISMATCH",
+    desc: "Requires real ID/title/utility evidence (checkboxes alone earn 0 points) and blocks public listing if extracted owner or address disagrees.",
+  },
+  {
+    code: "POL-04_PROHIBITED_UPFRONT_FEE",
+    desc: "Forbids inspection, registration, or transport fees prior to physical viewing.",
+  },
+  {
+    code: "POL-05_BAIT_PRICE_OR_DISPUTE",
+    desc: "Quarantines extreme below-market bait traps without distress/title proof and flags wall dispute/demolition markings.",
+  },
+];
+
 export default function ImpactPage() {
   const [data, setData] = useState<BenchmarksPayload | null>(null);
   const [stateFilter, setStateFilter] = useState("All");
@@ -169,38 +192,54 @@ export default function ImpactPage() {
       </section>
 
       {/* Collapsible Supply & Verification Model */}
-      <section className="space-y-2.5 max-w-3xl">
-        <h2 className="text-base font-bold text-slate-900">Supply &amp; Trust Architecture</h2>
-        <div className="space-y-2">
-          {SUPPLY_PILLARS.map((pillar, idx) => {
-            const open = openPillar === idx;
-            return (
-              <div
-                key={pillar.title}
-                className="rounded-xl border border-slate-200 bg-white overflow-hidden"
-              >
-                <button
-                  type="button"
-                  onClick={() => setOpenPillar(open ? null : idx)}
-                  className="w-full px-4 py-3 flex items-center justify-between text-left text-sm font-semibold text-slate-900 hover:bg-slate-50 cursor-pointer"
+      <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="space-y-2.5">
+          <h2 className="text-base font-bold text-slate-900">Supply &amp; Trust Architecture</h2>
+          <div className="space-y-2">
+            {SUPPLY_PILLARS.map((pillar, idx) => {
+              const open = openPillar === idx;
+              return (
+                <div
+                  key={pillar.title}
+                  className="rounded-xl border border-slate-200 bg-white overflow-hidden"
                 >
-                  <span>{pillar.title}</span>
-                  <ChevronDown
-                    className={`w-4 h-4 text-slate-400 transition-transform duration-200 ${
-                      open ? "rotate-180" : ""
-                    }`}
-                  />
-                </button>
-                <div className="accordion-panel" data-open={open}>
-                  <div className="accordion-inner">
-                    <p className="px-4 pb-3.5 pt-1 border-t border-slate-100 text-xs text-slate-600 leading-relaxed">
-                      {pillar.detail}
-                    </p>
+                  <button
+                    type="button"
+                    onClick={() => setOpenPillar(open ? null : idx)}
+                    className="w-full px-4 py-3 flex items-center justify-between text-left text-sm font-semibold text-slate-900 hover:bg-slate-50 cursor-pointer"
+                  >
+                    <span>{pillar.title}</span>
+                    <ChevronDown
+                      className={`w-4 h-4 text-slate-400 transition-transform duration-200 ${
+                        open ? "rotate-180" : ""
+                      }`}
+                    />
+                  </button>
+                  <div className="accordion-panel" data-open={open}>
+                    <div className="accordion-inner">
+                      <p className="px-4 pb-3.5 pt-1 border-t border-slate-100 text-xs text-slate-600 leading-relaxed">
+                        {pillar.detail}
+                      </p>
+                    </div>
                   </div>
                 </div>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="space-y-2.5">
+          <h2 className="text-base font-bold text-slate-900">
+            ZeroAgent Organizational Enforcement Policy
+          </h2>
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-2.5 text-xs">
+            {POLICY_RULES.map((rule) => (
+              <div key={rule.code} className="pb-2.5 border-b border-slate-100 last:border-0 last:pb-0">
+                <div className="font-mono font-bold text-[#0b4f3a]">{rule.code}</div>
+                <p className="text-slate-600 mt-0.5 leading-relaxed">{rule.desc}</p>
               </div>
-            );
-          })}
+            ))}
+          </div>
         </div>
       </section>
     </div>
