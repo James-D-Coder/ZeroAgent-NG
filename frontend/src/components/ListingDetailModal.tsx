@@ -5,10 +5,15 @@ import {
   AlertTriangle,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Copy,
+  Download,
   MapPin,
   Phone,
+  Printer,
   ShieldAlert,
+  Video,
   X,
   XCircle,
 } from "lucide-react";
@@ -84,6 +89,11 @@ export function ListingDetailModal({
   const [activeTab, setActiveTab] = useState<ModalTab>(isQuarantined ? "audit" : "overview");
   const [showPidgin, setShowPidgin] = useState(language === "pidgin");
   const [repairsOpen, setRepairsOpen] = useState(false);
+  const [photoIndex, setPhotoIndex] = useState(0);
+  const [showVideo, setShowVideo] = useState(false);
+
+  const photos = listing.image_urls.length > 0 ? listing.image_urls : [""];
+  const safePhotoIndex = Math.min(photoIndex, photos.length - 1);
 
   const [buyerName, setBuyerName] = useState("");
   const [buyerPhone, setBuyerPhone] = useState("");
@@ -120,6 +130,77 @@ export function ListingDetailModal({
     );
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleDownloadTxt = () => {
+    if (!agreement) return;
+    const content = [
+      agreement.agreement_title,
+      "=".repeat(60),
+      `Verification Status: ${verification.tier} (${verification.trust_score}/100)`,
+      "",
+      agreement.english_agreement,
+      "",
+      "PIDGIN PLAIN EXPLANATION:",
+      ...agreement.pidgin_summary_points.map((p) => `- ${p}`),
+      "",
+      "BEFORE PAYING ANY MONEY CHECKLIST:",
+      ...agreement.due_diligence_checklist.map((c) => `[ ] ${c}`),
+      "",
+      agreement.mandatory_safety_warning,
+    ].join("\n");
+
+    const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `ZeroAgent-Memorandum-${listing.id}.txt`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const handlePrintPdf = () => {
+    if (!agreement) return;
+    const esc = (s: string) =>
+      s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const win = window.open("", "_blank", "width=820,height=900");
+    if (!win) return;
+    win.document.write(`<!DOCTYPE html>
+<html>
+<head>
+  <title>${esc(agreement.agreement_title)}</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; color: #0f172a; margin: 36px; line-height: 1.55; }
+    .hdr { border-bottom: 2px solid #0b4f3a; padding-bottom: 12px; margin-bottom: 18px; display: flex; justify-content: space-between; align-items: baseline; }
+    .brand { font-weight: 800; font-size: 18px; color: #0b4f3a; }
+    .meta { font-size: 12px; color: #475569; }
+    h1 { font-size: 18px; margin: 0 0 14px; }
+    pre { white-space: pre-wrap; font-family: ui-monospace, Consolas, monospace; font-size: 12px; background: #f8fafc; border: 1px solid #cbd5e1; padding: 14px; border-radius: 8px; }
+    h2 { font-size: 14px; margin: 18px 0 8px; color: #0b4f3a; }
+    ul { margin: 0; padding-left: 18px; font-size: 13px; }
+    li { margin-bottom: 5px; }
+    .warn { margin-top: 18px; padding: 12px; border: 1px solid #fecaca; background: #fef2f2; color: #991b1b; font-size: 12px; font-weight: 600; border-radius: 8px; }
+    @media print { body { margin: 18px; } }
+  </style>
+</head>
+<body>
+  <div class="hdr">
+    <span class="brand">ZeroAgent NG — Direct Property Memorandum</span>
+    <span class="meta">Trust Score: ${verification.trust_score}/100 (${esc(verification.tier)})</span>
+  </div>
+  <h1>${esc(agreement.agreement_title)}</h1>
+  <pre>${esc(agreement.english_agreement)}</pre>
+  <h2>Pidgin Plain Explanation</h2>
+  <ul>${agreement.pidgin_summary_points.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>
+  <h2>Before Paying Any Money Checklist</h2>
+  <ul>${agreement.due_diligence_checklist.map((c) => `<li>&#9744; ${esc(c)}</li>`).join("")}</ul>
+  <div class="warn">${esc(agreement.mandatory_safety_warning)}</div>
+  <script>window.onload = () => window.print();</script>
+</body>
+</html>`);
+    win.document.close();
   };
 
   return (
@@ -183,13 +264,89 @@ export function ListingDetailModal({
           {activeTab === "overview" && (
             <div className="animate-fade-up space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="rounded-xl overflow-hidden border border-slate-200 bg-white h-52">
-                  {listing.image_urls[0] && (
-                    <img
-                      src={assetUrl(listing.image_urls[0])}
-                      alt={listing.title}
-                      className="w-full h-full object-cover"
-                    />
+                {/* Multi-Photo Gallery & Video Player */}
+                <div className="space-y-2">
+                  <div className="relative rounded-xl overflow-hidden border border-slate-200 bg-slate-900 h-52">
+                    {showVideo && listing.video_url ? (
+                      <video
+                        src={assetUrl(listing.video_url)}
+                        controls
+                        className="w-full h-full object-contain bg-black"
+                      />
+                    ) : photos[safePhotoIndex] ? (
+                      <img
+                        src={assetUrl(photos[safePhotoIndex])}
+                        alt={`${listing.title} photo ${safePhotoIndex + 1}`}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : null}
+
+                    {!showVideo && photos.length > 1 && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPhotoIndex((i) => (i - 1 + photos.length) % photos.length)
+                          }
+                          aria-label="Previous photo"
+                          className="absolute left-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-white/90 text-slate-800 flex items-center justify-center shadow cursor-pointer"
+                        >
+                          <ChevronLeft className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPhotoIndex((i) => (i + 1) % photos.length)}
+                          aria-label="Next photo"
+                          className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-white/90 text-slate-800 flex items-center justify-center shadow cursor-pointer"
+                        >
+                          <ChevronRight className="w-4 h-4" />
+                        </button>
+                      </>
+                    )}
+
+                    <div className="absolute bottom-2 left-2 flex items-center gap-1.5">
+                      {!showVideo && (
+                        <span className="rounded-full bg-slate-900/80 text-white text-[10px] font-semibold px-2 py-0.5">
+                          {safePhotoIndex + 1} / {photos.length} photos
+                        </span>
+                      )}
+                      {listing.video_url && (
+                        <button
+                          type="button"
+                          onClick={() => setShowVideo((v) => !v)}
+                          className="inline-flex items-center gap-1 rounded-full bg-[#0b4f3a] text-white text-[10px] font-semibold px-2.5 py-0.5 cursor-pointer"
+                        >
+                          <Video className="w-3 h-3" />
+                          {showVideo ? "View Photos" : "Watch Walkthrough"}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {photos.length > 1 && (
+                    <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                      {photos.map((url, idx) => (
+                        <button
+                          key={`${url}-${idx}`}
+                          type="button"
+                          onClick={() => {
+                            setShowVideo(false);
+                            setPhotoIndex(idx);
+                          }}
+                          className={`w-12 h-10 rounded-lg overflow-hidden border-2 shrink-0 cursor-pointer transition ${
+                            !showVideo && safePhotoIndex === idx
+                              ? "border-[#0b4f3a]"
+                              : "border-slate-200 opacity-75 hover:opacity-100"
+                          }`}
+                        >
+                          <img
+                            src={assetUrl(url)}
+                            alt={`Thumbnail ${idx + 1}`}
+                            className="w-full h-full object-cover"
+                          />
+                        </button>
+                      ))}
+                    </div>
                   )}
                 </div>
 
@@ -507,18 +664,36 @@ export function ListingDetailModal({
               {agreement && (
                 <div className="space-y-3">
                   <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <h4 className="font-semibold text-sm text-slate-900">
                         {agreement.agreement_title}
                       </h4>
-                      <button
-                        type="button"
-                        onClick={handleCopyAgreement}
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
-                      >
-                        <Copy className="w-3.5 h-3.5" />
-                        {copied ? "Copied" : "Copy"}
-                      </button>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={handleCopyAgreement}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                          {copied ? "Copied" : "Copy"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleDownloadTxt}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          Download .txt
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handlePrintPdf}
+                          className="inline-flex items-center gap-1 rounded-lg bg-[#0b4f3a] hover:bg-[#083d2d] text-white px-2.5 py-1 text-xs font-semibold cursor-pointer"
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                          Print / Save PDF
+                        </button>
+                      </div>
                     </div>
                     <pre className="whitespace-pre-wrap text-xs font-mono bg-slate-50 border border-slate-200 rounded-lg p-3 text-slate-800 overflow-x-auto">
                       {agreement.english_agreement}

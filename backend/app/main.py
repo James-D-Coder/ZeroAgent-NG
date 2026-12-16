@@ -67,6 +67,7 @@ def health_check() -> dict:
         "service": "ZeroAgent NG API",
         "gemini_configured": ai_engine.is_gemini_configured(),
         "ai_mode": "gemini" if ai_engine.is_gemini_configured() else "smart-fallback",
+        "storage_mode": "supabase" if store.is_supabase_active() else "local-json",
         "model": ai_engine.model,
         "total_listings": len(store.list_all(include_quarantined=True)),
     }
@@ -193,6 +194,7 @@ async def verify_and_publish_listing(
     document_text_or_notes: str = Form(""),
     property_photos: list[UploadFile] = File(default=[]),
     document_photos: list[UploadFile] = File(default=[]),
+    walkthrough_video: Optional[UploadFile] = File(default=None),
 ) -> Listing:
     try:
         amenities = [str(x) for x in json.loads(amenities_json)]
@@ -220,6 +222,14 @@ async def verify_and_publish_listing(
         content = await doc_file.read()
         if content:
             doc_img_tuples.append((content, doc_file.content_type or "image/jpeg"))
+
+    video_url: Optional[str] = None
+    if walkthrough_video and walkthrough_video.filename:
+        vid_bytes = await walkthrough_video.read()
+        if vid_bytes:
+            if len(vid_bytes) > 25 * 1024 * 1024:
+                raise HTTPException(status_code=413, detail="Walkthrough video must be 25 MB or smaller.")
+            video_url = store.save_upload(vid_bytes, walkthrough_video.filename, folder="videos")
 
     if not saved_urls:
         if deal_type == DealType.BUY_LAND:
@@ -249,6 +259,7 @@ async def verify_and_publish_listing(
         property_images=prop_img_tuples,
         doc_images=doc_img_tuples,
         duplicate_photo_title=dup_title,
+        has_walkthrough_video=bool(video_url),
     )
 
     if report.tier.value == "High Scam Risk — Quarantined" and not property_photos:
@@ -276,6 +287,7 @@ async def verify_and_publish_listing(
         is_distress_or_scrap=is_distress_or_scrap,
         amenities=amenities or ["Zero Agent Fee", "Direct Landlord"],
         image_urls=saved_urls,
+        video_url=video_url,
         photo_hashes=photo_hashes,
         visibility=visibility,  # type: ignore[arg-type]
         created_at=datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds"),
@@ -294,6 +306,7 @@ async def reverify_listing(
     document_text_or_notes: str = Form(""),
     property_photos: list[UploadFile] = File(default=[]),
     document_photos: list[UploadFile] = File(default=[]),
+    walkthrough_video: Optional[UploadFile] = File(default=None),
 ) -> Listing:
     existing = store.get_by_id(listing_id)
     if not existing:
@@ -334,6 +347,14 @@ async def reverify_listing(
         if content:
             doc_img_tuples.append((content, doc_file.content_type or "image/jpeg"))
 
+    video_url = existing.video_url
+    if walkthrough_video and walkthrough_video.filename:
+        vid_bytes = await walkthrough_video.read()
+        if vid_bytes:
+            if len(vid_bytes) > 25 * 1024 * 1024:
+                raise HTTPException(status_code=413, detail="Walkthrough video must be 25 MB or smaller.")
+            video_url = store.save_upload(vid_bytes, walkthrough_video.filename, folder="videos")
+
     dup_title = store.find_duplicate_photo(photo_hashes, exclude_listing_id=existing.id)
     report, visibility = ai_engine.verify_listing(
         title=new_title,
@@ -352,6 +373,7 @@ async def reverify_listing(
         property_images=prop_img_tuples,
         doc_images=doc_img_tuples,
         duplicate_photo_title=dup_title,
+        has_walkthrough_video=bool(video_url),
     )
 
     updated = existing.model_copy(
@@ -360,6 +382,7 @@ async def reverify_listing(
             "description": new_desc,
             "price_ngn": new_price,
             "image_urls": saved_urls,
+            "video_url": video_url,
             "photo_hashes": photo_hashes,
             "visibility": visibility,
             "verification": report,

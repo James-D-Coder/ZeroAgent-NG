@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { BedDouble, Droplets, Heart, MapPin, Maximize2, ShieldAlert, Sparkles } from "lucide-react";
+import { BedDouble, Droplets, Heart, MapPin, Maximize2, ShieldAlert, Sparkles, Video } from "lucide-react";
 import { assetUrl, dealTypeLabel, formatNaira } from "@/lib/api";
 import type { Listing } from "@/lib/types";
 import { TrustBadge } from "./TrustBadge";
@@ -69,7 +69,7 @@ export function ListingCard({
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/60 via-slate-950/5 to-transparent" />
 
         {/* Top-left refined Deal Type pill */}
-        <div className="absolute top-3 left-3">
+        <div className="absolute top-3 left-3 flex items-center gap-1.5">
           <span
             className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold backdrop-blur-md shadow-xs ${
               isQuarantined
@@ -82,6 +82,12 @@ export function ListingCard({
             {listing.deal_type === "rent_to_fix" && <Sparkles className="w-3 h-3" />}
             {dealTypeLabel(listing.deal_type)}
           </span>
+          {listing.video_url && !isQuarantined && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-slate-900/80 backdrop-blur-md text-white px-2 py-1 text-[10px] font-semibold">
+              <Video className="w-3 h-3" />
+              Video
+            </span>
+          )}
         </div>
 
         {/* Top-right Bookmark Heart */}

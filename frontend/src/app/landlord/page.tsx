@@ -18,6 +18,7 @@ import {
   ShieldAlert,
   Trash2,
   Upload,
+  Video,
 } from "lucide-react";
 import { TrustBadge } from "@/components/TrustBadge";
 import {
@@ -142,6 +143,8 @@ export default function LandlordPortalPage() {
   const [fixDocNotes, setFixDocNotes] = useState("");
   const [fixPropPhotos, setFixPropPhotos] = useState<File[]>([]);
   const [fixDocPhotos, setFixDocPhotos] = useState<File[]>([]);
+  const [fixVideo, setFixVideo] = useState<File | null>(null);
+  const [fixVideoStatus, setFixVideoStatus] = useState("");
   const [reverifyBusy, setReverifyBusy] = useState(false);
 
   // Upload 3-Step Wizard state
@@ -173,6 +176,8 @@ export default function LandlordPortalPage() {
   const [docNotes, setDocNotes] = useState("");
   const [propertyPhotos, setPropertyPhotos] = useState<File[]>([]);
   const [docPhotos, setDocPhotos] = useState<File[]>([]);
+  const [walkthroughVideo, setWalkthroughVideo] = useState<File | null>(null);
+  const [videoStatus, setVideoStatus] = useState("");
 
   const [submitting, setSubmitting] = useState(false);
   const [published, setPublished] = useState<Listing | null>(null);
@@ -237,6 +242,37 @@ export default function LandlordPortalPage() {
     setFixDocNotes(item.verification.document_audit.notes || "");
     setFixPropPhotos([]);
     setFixDocPhotos([]);
+    setFixVideo(null);
+    setFixVideoStatus("");
+  };
+
+  const validateWalkthroughVideo = (
+    file: File | undefined,
+    onValid: (f: File, msg: string) => void,
+    onReject: (msg: string) => void
+  ) => {
+    if (!file) return;
+    if (file.size > 25 * 1024 * 1024) {
+      onReject("Video exceeds 25 MB limit. Trim or compress it before uploading.");
+      return;
+    }
+    const objUrl = URL.createObjectURL(file);
+    const vid = document.createElement("video");
+    vid.preload = "metadata";
+    vid.onloadedmetadata = () => {
+      const dur = vid.duration;
+      URL.revokeObjectURL(objUrl);
+      if (Number.isFinite(dur) && dur < 10) {
+        onReject(`Video is only ${dur.toFixed(1)}s — must be at least 10 seconds.`);
+      } else {
+        onValid(file, `✓ ${dur.toFixed(1)}s walkthrough video ready (+Trust Score boost)`);
+      }
+    };
+    vid.onerror = () => {
+      URL.revokeObjectURL(objUrl);
+      onReject("Could not read video duration. Please use MP4 or WebM (≥10s).");
+    };
+    vid.src = objUrl;
   };
 
   const handleReverifySubmit = async (item: Listing) => {
@@ -248,6 +284,7 @@ export default function LandlordPortalPage() {
       fd.append("document_text_or_notes", fixDocNotes);
       for (const f of fixPropPhotos) fd.append("property_photos", f);
       for (const f of fixDocPhotos) fd.append("document_photos", f);
+      if (fixVideo) fd.append("walkthrough_video", fixVideo);
 
       const updated = await reverifyListing(item.id, fd);
       setMyListings((prev) => prev.map((x) => (x.id === item.id ? updated : x)));
@@ -390,6 +427,7 @@ export default function LandlordPortalPage() {
 
       for (const file of propertyPhotos) fd.append("property_photos", file);
       for (const file of docPhotos) fd.append("document_photos", file);
+      if (walkthroughVideo) fd.append("walkthrough_video", walkthroughVideo);
 
       const created = await verifyAndPublishListing(fd);
       setPublished(created);
@@ -693,6 +731,30 @@ export default function LandlordPortalPage() {
                             />
                           </label>
                         </div>
+                        <label className="flex items-center justify-between gap-2 rounded-lg border border-dashed border-slate-300 bg-white px-3 py-2 cursor-pointer hover:border-[#0b4f3a]">
+                          <span className="inline-flex items-center gap-2">
+                            <Video className="w-4 h-4 text-slate-500" />
+                            <span>{fixVideoStatus || "Add ≥10s Walkthrough Video (Optional, ≤25MB)"}</span>
+                          </span>
+                          <input
+                            type="file"
+                            accept="video/*"
+                            className="hidden"
+                            onChange={(e) =>
+                              validateWalkthroughVideo(
+                                e.target.files?.[0],
+                                (f, msg) => {
+                                  setFixVideo(f);
+                                  setFixVideoStatus(msg);
+                                },
+                                (err) => {
+                                  setFixVideo(null);
+                                  setFixVideoStatus(err);
+                                }
+                              )
+                            }
+                          />
+                        </label>
                         <div className="flex justify-end">
                           <button
                             type="button"
@@ -1089,6 +1151,49 @@ export default function LandlordPortalPage() {
                   />
                 </label>
               </div>
+
+              <label className="flex flex-col sm:flex-row items-center justify-between gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50/50 px-4 py-3 cursor-pointer hover:border-[#0b4f3a] transition">
+                <div className="flex items-center gap-2.5">
+                  <Video className="w-5 h-5 text-[#0b4f3a] shrink-0" />
+                  <div>
+                    <div className="text-xs font-semibold text-slate-800">
+                      Property Walkthrough Video (Recommended · ≥10s, max 25 MB)
+                    </div>
+                    <div
+                      className={`text-[11px] ${
+                        videoStatus.startsWith("✓")
+                          ? "text-[#047857] font-semibold"
+                          : videoStatus
+                          ? "text-red-600 font-semibold"
+                          : "text-slate-500"
+                      }`}
+                    >
+                      {videoStatus || "Short continuous tour boosts Trust Score and buyer confidence"}
+                    </div>
+                  </div>
+                </div>
+                <span className="text-xs font-semibold text-[#0b4f3a] shrink-0">
+                  {walkthroughVideo ? "Change Video" : "Select Video"}
+                </span>
+                <input
+                  type="file"
+                  accept="video/*"
+                  className="hidden"
+                  onChange={(e) =>
+                    validateWalkthroughVideo(
+                      e.target.files?.[0],
+                      (f, msg) => {
+                        setWalkthroughVideo(f);
+                        setVideoStatus(msg);
+                      },
+                      (err) => {
+                        setWalkthroughVideo(null);
+                        setVideoStatus(err);
+                      }
+                    )
+                  }
+                />
+              </label>
 
               {errorMsg && (
                 <div className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs font-medium text-red-700 flex items-center gap-2">

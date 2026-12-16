@@ -154,6 +154,30 @@ class TestVeriShelterBackend(unittest.TestCase):
         self.assertIn("Iniobong Ekpo", agr.english_agreement)
         self.assertGreaterEqual(len(agr.due_diligence_checklist), 4)
 
+    def test_walkthrough_video_bonus_and_storage(self) -> None:
+        report, _ = self.ai.verify_listing(
+            title="Direct 2-Bed Flat — Marian",
+            description="Clean flat with video tour",
+            state="Cross River",
+            lga="Calabar Municipal",
+            neighborhood="Marian",
+            deal_type=DealType.RENT,
+            property_type="2-Bedroom Flat",
+            bedrooms=2,
+            price_ngn=540_000,
+            landlord_name="Ekaette Henshaw",
+            submitted_doc_types=["C of O"],
+            document_text_or_notes="Owner: Ekaette Henshaw | Ref: CRS-COFO-1109",
+            is_distress_or_scrap=False,
+            property_images=[],
+            doc_images=[],
+            has_walkthrough_video=True,
+        )
+        self.assertTrue(report.photo_audit.has_walkthrough_video)
+        self.assertTrue(any("Walkthrough Video" in f.title for f in report.flags))
+        saved_vid = self.store.save_upload(b"fake-video-bytes", "tour.mp4", folder="videos")
+        self.assertTrue(saved_vid.endswith(".mp4"))
+
 
 if __name__ == "__main__":
     unittest.main()

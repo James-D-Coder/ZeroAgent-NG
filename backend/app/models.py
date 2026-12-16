@@ -68,6 +68,7 @@ class PhotoAudit(BaseModel):
     dispute_or_demolition_sign_detected: bool = False
     matches_claimed_property_type: bool = True
     duplicate_photo_detected: bool = False
+    has_walkthrough_video: bool = False
     detected_condition: ConditionGrade = ConditionGrade.MOVE_IN_READY
     notes: str = ""
 
@@ -124,6 +125,7 @@ class Listing(BaseModel):
     is_distress_or_scrap: bool = False
     amenities: list[str] = Field(default_factory=list)
     image_urls: list[str] = Field(default_factory=list)
+    video_url: Optional[str] = None
     photo_hashes: list[str] = Field(default_factory=list)
     status: Literal["available", "rented_or_sold"] = "available"
     visibility: Literal["public", "landlord_only"] = "public"

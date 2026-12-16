@@ -332,6 +332,7 @@ Return strict JSON with keys:
         property_images: list[tuple[bytes, str]],
         doc_images: list[tuple[bytes, str]],
         duplicate_photo_title: Optional[str] = None,
+        has_walkthrough_video: bool = False,
     ) -> tuple[VerificationReport, str]:
         benchmark = find_benchmark(state, lga, neighborhood)
         b_min, b_max = get_price_range(benchmark, deal_type.value, bedrooms)
@@ -354,6 +355,7 @@ Return strict JSON with keys:
                 else ConditionGrade.MOVE_IN_READY
             ),
             duplicate_photo_detected=bool(duplicate_photo_title),
+            has_walkthrough_video=has_walkthrough_video,
         )
         repair_estimate = RepairEstimate()
         policy_violations: list[PolicyViolation] = []
@@ -430,6 +432,7 @@ Return strict JSON:
             photo_audit.watermark_or_reused_detected = bool(ai_audit.get("watermark_or_reused_detected", False))
             photo_audit.dispute_or_demolition_sign_detected = bool(ai_audit.get("dispute_or_demolition_sign_detected", False))
             photo_audit.matches_claimed_property_type = bool(ai_audit.get("matches_claimed_property_type", True))
+            photo_audit.has_walkthrough_video = has_walkthrough_video
             valid_conds = {c.value: c for c in ConditionGrade}
             photo_audit.detected_condition = valid_conds.get(
                 str(ai_audit.get("detected_condition", "")), photo_audit.detected_condition
@@ -460,6 +463,8 @@ Return strict JSON:
                 has_doc_images=bool(doc_images),
             )
             photo_audit.duplicate_photo_detected = bool(duplicate_photo_title)
+
+        photo_audit.has_walkthrough_video = has_walkthrough_video
 
         # Deterministic Trust Score & Policy Violation Computation
         score = 55
@@ -570,6 +575,17 @@ Return strict JSON:
             )
         elif photo_audit.is_valid_real_estate_photo and photo_audit.matches_claimed_property_type and not invalid_image_reason:
             score += 8
+
+        if has_walkthrough_video:
+            score += 6
+            flags.append(
+                TrustFlag(
+                    severity="green",
+                    category="photo",
+                    title="Walkthrough Video Verified (≥10s)",
+                    detail="Seller provided a property walkthrough video for buyers to inspect before visiting.",
+                )
+            )
 
         if photo_audit.dispute_or_demolition_sign_detected:
             score -= 35

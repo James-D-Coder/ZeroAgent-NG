@@ -199,3 +199,15 @@
   - `page.tsx`, `types.ts`, `api.ts`: Buyer State dropdown populates dynamically from `available_states` in `/api/benchmarks` (so adding e.g. Enugu immediately unlocks Enugu in Buyer Search).
   - `landlord/page.tsx`: Supports entering any Nigerian state (`datalist` suggestions + free entry), displays **Hidden from Buyers · Action Required** badges with exact `[POL-XX]` reasons, and provides an inline **Fix & Re-Verify** uploader.
   - `impact/page.tsx`: Added the **ZeroAgent Organizational Enforcement Policy (`POL-01`–`POL-05`)** reference card.
+
+---
+
+## Entry 19 — Added Supabase Persistence, ≥10s Walkthrough Videos, Multi-Photo Gallery & Downloadable Memorandum
+- **Date/Time:** 2026-12-16 03:15 (+01:00)
+- **Plan Approved:** `media_supabase_memorandum_plan.md` approved by user.
+- **Backend Changes:**
+  - `storage.py`, `.env.example`, `supabase_schema.sql`: Added lightweight REST client for **Supabase Postgres (`listings` table) + Supabase Storage (`property-media` public bucket)** using `requests` (zero Python 3.14 dependency conflicts) with automatic local JSON fallback when Supabase env vars are unset.
+  - `models.py`, `ai_engine.py`, `main.py`: Added `video_url`, `has_walkthrough_video`, `walkthrough_video` upload support (<=25 MB) on both `verify-and-publish` and `reverify`, and `+6` Trust Score bonus for verified walkthrough videos.
+- **Frontend Changes:**
+  - `landlord/page.tsx`: Added browser metadata duration verification (`<video>.duration >= 10s`, max `25 MB`) for walkthrough video uploads in Step 3 and Fix & Re-Verify.
+  - `ListingCard.tsx` & `ListingDetailModal.tsx`: Added subtle `Video` card badge, interactive **Multi-Photo Gallery Carousel + Thumbnail Strip + Video Player** in the `Overview` tab, and **`Download .txt`** + **`Print / Save PDF`** export buttons for the Direct Memorandum.

@@ -54,6 +54,7 @@ export interface PhotoAudit {
   dispute_or_demolition_sign_detected: boolean;
   matches_claimed_property_type: boolean;
   duplicate_photo_detected?: boolean;
+  has_walkthrough_video?: boolean;
   detected_condition: ConditionGrade;
   notes: string;
 }
@@ -109,6 +110,7 @@ export interface Listing {
   is_distress_or_scrap: boolean;
   amenities: string[];
   image_urls: string[];
+  video_url?: string | null;
   status?: "available" | "rented_or_sold";
   visibility?: "public" | "landlord_only";
   created_at: string;
