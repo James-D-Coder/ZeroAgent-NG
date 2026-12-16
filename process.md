@@ -125,3 +125,23 @@
 - **Date/Time:** 2026-12-15 23:21 (+01:00)
 - **Reason:** Discovered no root `.gitignore` existed in the project root while troubleshooting GitHub push, risking accidental tracking of `backend/.venv/`, `.env` files, and runtime `backend/data/listings.json`.
 - **Action:** Created root `.gitignore` excluding virtual environments, `.env*` secrets (while preserving `.env.example`), `node_modules/`, `.next/`, and runtime uploads while keeping seeded sample assets.
+
+---
+
+## Entry 12 — Live Cloud Deployment & Production Connection Verified
+- **Date/Time:** 2026-12-16 01:40 (+01:00)
+- **Deployment:** Backend deployed on Render (`https://zeroagent-ng.onrender.com`, using `uvicorn app.main:app --host 0.0.0.0 --port $PORT` with Root Directory `backend` and `GEMINI_API_KEY` active); Frontend deployed on Vercel (`https://zero-agent-ng.vercel.app`) linked via `NEXT_PUBLIC_API_URL`.
+- **Verification:** Live site confirmed `Gemini Vision Active` and executed real search queries against the Render backend.
+
+---
+
+## Entry 13 — UI/UX Overhaul (Option A: Institutional Slate & Deep Forest)
+- **Date/Time:** 2026-12-16 01:58 (+01:00)
+- **Critique Addressed:** Live screenshot review revealed excessive narrative text ("stories"), 5 stacked horizontal bands above the fold, multi-color badge clutter, and overlapping baked-in SVG text + React pills that gave cards an ad-banner feel.
+- **Design & Architectural Changes Applied (in `c:\Users\HOME\hackathon`):**
+  - **Option A Palette & Motion (`globals.css`):** Adopted calm `#F8FAFC` / `#FFFFFF` surfaces, `#0F172A` slate typography, restrained `#0B4F3A` Deep Forest primary CTA, subtle keyframe animations (`fadeSlideUp`, `modalScaleIn`), and smooth CSS Grid-row collapsible accordions (`.accordion-panel`).
+  - **Clean Seeded Illustrations (`backend/app/data/seed_listings.py`):** Stripped all baked-in text, badges, and boxes from the 6 generated SVG visuals so property thumbnails render cleanly without badge collisions.
+  - **Professional Navigation & PWA Shell (`Navbar.tsx`, `PwaRegister.tsx`):** Replaced hackathon-style labels with real-estate category links (`All`, `Rent`, `Buy Land`, `Rent-to-Fix`, `Buy House`, `Market Index`), replaced the bulky AI badge with a subtle status dot, and moved the PWA install prompt out of the floating corner into the navbar.
+  - **Minimalist Home Explorer & Airy Cards (`page.tsx`, `ListingCard.tsx`, `TrustBadge.tsx`):** Replaced the dark hero billboard and 4 stat cards on `/` with a light search header, unified Airbnb-style search pill, collapsible *"How verification works"* explainer, `English | Pidgin` toggle, and 4-line cards with a single glass Trust pill.
+  - **Progressive Disclosure Modals & Wizard (`ListingDetailModal.tsx`, `list-property/page.tsx`, `impact/page.tsx`):** Split the detail modal into 3 tabs (`Overview`, `Trust Audit`, `Direct Agreement`) with collapsible audit accordions; converted Landlord Upload into a calm 3-step wizard with collapsible sample presets; moved full metrics and supply accordions cleanly into `Market Index` (`/impact`).
+  - *(Note: Build/runtime testing deferred per user instruction to proceed step-by-step.)*

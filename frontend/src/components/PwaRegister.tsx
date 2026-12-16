@@ -1,17 +1,21 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Download, WifiOff } from "lucide-react";
+import { WifiOff } from "lucide-react";
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
 }
 
+declare global {
+  interface Window {
+    __zeroagentPromptInstall?: () => Promise<void>;
+  }
+}
+
 export function PwaRegister() {
-  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isOnline, setIsOnline] = useState(true);
-  const [installed, setInstalled] = useState(false);
 
   useEffect(() => {
     setIsOnline(typeof navigator !== "undefined" ? navigator.onLine : true);
@@ -22,12 +26,23 @@ export function PwaRegister() {
 
     const onBeforeInstall = (e: Event) => {
       e.preventDefault();
-      setInstallPrompt(e as BeforeInstallPromptEvent);
+      const promptEvent = e as BeforeInstallPromptEvent;
+      window.__zeroagentPromptInstall = async () => {
+        await promptEvent.prompt();
+        const choice = await promptEvent.userChoice;
+        if (choice.outcome === "accepted") {
+          window.__zeroagentPromptInstall = undefined;
+          window.dispatchEvent(new CustomEvent("zeroagent:install-state", { detail: false }));
+        }
+      };
+      window.dispatchEvent(new CustomEvent("zeroagent:install-state", { detail: true }));
     };
+
     const onAppInstalled = () => {
-      setInstalled(true);
-      setInstallPrompt(null);
+      window.__zeroagentPromptInstall = undefined;
+      window.dispatchEvent(new CustomEvent("zeroagent:install-state", { detail: false }));
     };
+
     const handleOnline = () => setIsOnline(true);
     const handleOffline = () => setIsOnline(false);
 
@@ -44,34 +59,12 @@ export function PwaRegister() {
     };
   }, []);
 
-  const handleInstall = async () => {
-    if (!installPrompt) return;
-    await installPrompt.prompt();
-    const res = await installPrompt.userChoice;
-    if (res.outcome === "accepted") {
-      setInstallPrompt(null);
-    }
-  };
+  if (isOnline) return null;
 
   return (
-    <>
-      {!isOnline && (
-        <div className="bg-amber-600 text-white text-xs font-medium px-4 py-1.5 flex items-center justify-center gap-2">
-          <WifiOff className="w-3.5 h-3.5" />
-          <span>Offline Mode (PWA Cache Active) — Viewing previously synced Cross River & Lagos listings</span>
-        </div>
-      )}
-      {installPrompt && !installed && (
-        <div className="fixed bottom-20 md:bottom-5 right-4 z-40">
-          <button
-            onClick={handleInstall}
-            className="flex items-center gap-2 rounded-full bg-emerald-800 hover:bg-emerald-900 text-white px-4 py-2.5 text-sm font-semibold shadow-lg border border-emerald-600 transition cursor-pointer"
-          >
-            <Download className="w-4 h-4" />
-            Install ZeroAgent PWA
-          </button>
-        </div>
-      )}
-    </>
+    <div className="bg-slate-900 text-slate-100 text-xs font-medium px-4 py-1.5 flex items-center justify-center gap-2 border-b border-slate-800">
+      <WifiOff className="w-3.5 h-3.5 text-amber-400" />
+      <span>Offline mode active — showing cached verified listings</span>
+    </div>
   );
 }

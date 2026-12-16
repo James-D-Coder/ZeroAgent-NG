@@ -4,14 +4,14 @@ import { useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
   Camera,
   CheckCircle2,
-  FileText,
+  ChevronDown,
   Mic,
   MicOff,
   ShieldAlert,
-  ShieldCheck,
-  Sparkles,
   Upload,
 } from "lucide-react";
 import { TrustBadge } from "@/components/TrustBadge";
@@ -20,7 +20,6 @@ import type { DealType, DraftAnalysisResponse, Listing } from "@/lib/types";
 
 interface DemoPreset {
   label: string;
-  badge: string;
   rawInput: string;
   landlordName: string;
   landlordPhone: string;
@@ -36,8 +35,7 @@ interface DemoPreset {
 
 const DEMO_PRESETS: DemoPreset[] = [
   {
-    label: "Preset A: Calabar Scrap / Rent-to-Fix",
-    badge: "Pidgin + Distress",
+    label: "Calabar Scrap / Rent-to-Fix (Pidgin)",
     rawInput:
       "I get 2 bedroom self con for Ikot Ansa Calabar, borehole dey, prepaid meter dey. Roof fascia and painting need small repair so I drop am to 180k per year urgent. No agent fee!",
     landlordName: "Mr. Effiong Asuquo",
@@ -52,8 +50,7 @@ const DEMO_PRESETS: DemoPreset[] = [
     isScrap: true,
   },
   {
-    label: "Preset B: Cheap Verified Land (Akpabuyo)",
-    badge: "Distress Land",
+    label: "Akpabuyo Verified Cheap Land",
     rawInput:
       "600sqm dry upland plot for Ikot Nakanda Akpabuyo, beacon pillars dey, Registered Survey Plan and community excision ready. Urgent cash sale 650k direct owner.",
     landlordName: "Madam Grace Ekpenyong",
@@ -68,8 +65,7 @@ const DEMO_PRESETS: DemoPreset[] = [
     isScrap: true,
   },
   {
-    label: "Preset C: Fake Scam Listing Test",
-    badge: "Watch AI Block It",
+    label: "Fake Scam Listing Test (Demo Block)",
     rawInput:
       "Giveaway 3 bedroom duplex in Ajah Lekki 220k per year! Send 20k inspection fee before viewing. Cropped screenshot from jiji.",
     landlordName: "Agent Chinedu (Unverified)",
@@ -96,12 +92,15 @@ const DOC_OPTIONS = [
 ];
 
 export default function ListPropertyPage() {
+  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [samplesOpen, setSamplesOpen] = useState(false);
+
   const [rawInput, setRawInput] = useState("");
   const [listening, setListening] = useState(false);
   const [analyzingDraft, setAnalyzingDraft] = useState(false);
   const [draft, setDraft] = useState<DraftAnalysisResponse | null>(null);
+  const [coachOpen, setCoachOpen] = useState(true);
 
-  // Editable structured fields (auto-filled by AI or presets)
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [pidginSummary, setPidginSummary] = useState("");
@@ -141,6 +140,8 @@ export default function ListPropertyPage() {
     setPublished(null);
     setDraft(null);
     setErrorMsg("");
+    setSamplesOpen(false);
+    setStep(1);
   };
 
   const handleVoiceDictation = () => {
@@ -180,9 +181,9 @@ export default function ListPropertyPage() {
     recognition.start();
   };
 
-  const handleAnalyzeDraft = async () => {
+  const handleAnalyzeAndContinue = async () => {
     if (rawInput.trim().length < 5) {
-      setErrorMsg("Enter or speak a short description first (or click a Demo Preset above).");
+      setErrorMsg("Enter or speak a short property description first.");
       return;
     }
     setAnalyzingDraft(true);
@@ -207,8 +208,9 @@ export default function ListPropertyPage() {
       setPriceNgn(res.suggested_price_ngn);
       setIsScrap(res.is_distress_or_scrap);
       setAmenities(res.amenities);
+      setStep(2);
     } catch {
-      setErrorMsg("Could not reach backend AI draft analyzer. Make sure FastAPI is running on port 8000.");
+      setErrorMsg("Could not reach backend AI draft analyzer.");
     } finally {
       setAnalyzingDraft(false);
     }
@@ -221,7 +223,7 @@ export default function ListPropertyPage() {
   const handlePublish = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || !landlordName.trim() || !landlordPhone.trim()) {
-      setErrorMsg("Please run Step 1 AI Structure (or fill Title) plus Landlord Name & Phone.");
+      setErrorMsg("Please fill Title, Owner Name, and Direct Phone.");
       return;
     }
     setSubmitting(true);
@@ -245,287 +247,371 @@ export default function ListPropertyPage() {
       fd.append("submitted_doc_types_json", JSON.stringify(selectedDocs));
       fd.append("document_text_or_notes", docNotes);
 
-      for (const file of propertyPhotos) {
-        fd.append("property_photos", file);
-      }
-      for (const file of docPhotos) {
-        fd.append("document_photos", file);
-      }
+      for (const file of propertyPhotos) fd.append("property_photos", file);
+      for (const file of docPhotos) fd.append("document_photos", file);
 
       const created = await verifyAndPublishListing(fd);
       setPublished(created);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Verification publish failed");
+      setErrorMsg(err instanceof Error ? err.message : "Verification failed");
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <div className="mx-auto max-w-5xl px-4 sm:px-6 py-6 space-y-6">
-      <div className="space-y-2">
-        <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1 text-xs font-semibold text-emerald-800">
-          <Sparkles className="w-3.5 h-3.5" />
-          Zero-Barrier Landlord &amp; Scout Onboarding
+    <div className="mx-auto max-w-3xl px-4 sm:px-6 py-8 space-y-6">
+      {/* Clean Header + Collapsible Sample Selector */}
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="space-y-1">
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">List a Property</h1>
+          <p className="text-sm text-slate-500">
+            Zero agent fees. Publish directly after AI ownership &amp; price verification.
+          </p>
         </div>
-        <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900">
-          Snap, Speak Pidgin &amp; Publish Direct (0% Agent Fee)
-        </h1>
-        <p className="text-sm text-slate-600">
-          Landlords don&apos;t need long forms. Speak or type in Pidgin/English, upload house photos &amp;
-          title/utility proof, and our AI audits authenticity, coaches fair pricing, and publishes instantly.
-        </p>
-      </div>
 
-      {/* Stage Demo Presets */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-2.5">
-        <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
-          One-Click Competition Demo Scenarios
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
-          {DEMO_PRESETS.map((preset) => (
-            <button
-              key={preset.label}
-              type="button"
-              onClick={() => applyPreset(preset)}
-              className="text-left rounded-xl border border-slate-200 hover:border-emerald-400 hover:bg-emerald-50/40 p-3 transition cursor-pointer"
-            >
-              <span className="inline-block text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 mb-1">
-                {preset.badge}
-              </span>
-              <div className="text-xs font-bold text-slate-900">{preset.label}</div>
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Step 1: Pidgin / Voice Input */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-base font-bold text-slate-900">
-            Step 1: Describe Your House or Land (English or Nigerian Pidgin)
-          </h2>
+        <div className="relative">
           <button
             type="button"
-            onClick={handleVoiceDictation}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold border transition cursor-pointer ${
-              listening
-                ? "bg-red-50 border-red-300 text-red-700 animate-pulse"
-                : "bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200"
-            }`}
+            onClick={() => setSamplesOpen((v) => !v)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
           >
-            {listening ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
-            {listening ? "Listening..." : "Speak Pidgin / English"}
+            <span>Load sample</span>
+            <ChevronDown
+              className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                samplesOpen ? "rotate-180" : ""
+              }`}
+            />
           </button>
-        </div>
 
-        <textarea
-          rows={3}
-          value={rawInput}
-          onChange={(e) => setRawInput(e.target.value)}
-          placeholder="Example: 'I get 2 bedroom flat for Ikot Ansa Calabar, borehole dey, light dey, 320k per year urgent. No agent fee!'"
-          className="w-full rounded-xl border border-slate-300 p-3 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-        />
-
-        <button
-          type="button"
-          onClick={handleAnalyzeDraft}
-          disabled={analyzingDraft}
-          className="inline-flex items-center gap-2 rounded-xl bg-emerald-800 hover:bg-emerald-900 disabled:opacity-60 text-white px-5 py-2.5 text-sm font-semibold transition cursor-pointer"
-        >
-          <Sparkles className="w-4 h-4" />
-          {analyzingDraft ? "Analyzing with AI..." : "1. AI Structure & Fair-Price Coach"}
-        </button>
-
-        {draft && (
-          <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-4 space-y-2 text-xs text-emerald-950">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-bold text-emerald-900">
-                AI Vacancy &amp; Pricing Coach ({draft.ai_mode === "gemini" ? "Gemini" : "Smart Engine"})
-              </span>
-              <span className="rounded-full bg-emerald-800 text-white px-2.5 py-0.5 font-bold">
-                Saves Tenant/Buyer {formatNaira(draft.agent_fee_saved_ngn)} Agent Fee
-              </span>
-            </div>
-            <p>{draft.vacancy_coaching_message}</p>
-            {draft.repair_estimate.estimated_cost_ngn > 0 && (
-              <p className="font-semibold text-amber-900 bg-amber-100/70 rounded-lg px-2.5 py-1.5 border border-amber-200">
-                Scrap / Rent-to-Fix Estimate: ~{formatNaira(draft.repair_estimate.estimated_cost_ngn)} (
-                {draft.repair_estimate.recommended_rent_offset_months} months rent offset recommended)
-              </p>
-            )}
-          </div>
-        )}
-      </section>
-
-      {/* Step 2: Structured Details + Document & Photo Verification */}
-      <form onSubmit={handlePublish} className="rounded-2xl border border-slate-200 bg-white p-5 space-y-5">
-        <h2 className="text-base font-bold text-slate-900">
-          Step 2: Upload Photos, Owner Documents &amp; Run AI Trust Audit
-        </h2>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div className="sm:col-span-2">
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Listing Title *</label>
-            <input
-              type="text"
-              required
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="Auto-filled by Step 1 AI or enter title"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">State *</label>
-            <select
-              value={state}
-              onChange={(e) => setState(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
-            >
-              <option value="Cross River">Cross River</option>
-              <option value="Lagos">Lagos</option>
-              <option value="FCT Abuja">FCT Abuja</option>
-              <option value="Rivers">Rivers</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">LGA *</label>
-            <input
-              type="text"
-              required
-              value={lga}
-              onChange={(e) => setLga(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Neighborhood / Axis *</label>
-            <input
-              type="text"
-              required
-              value={neighborhood}
-              onChange={(e) => setNeighborhood(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Deal Type *</label>
-            <select
-              value={dealType}
-              onChange={(e) => setDealType(e.target.value as DealType)}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
-            >
-              <option value="rent">Zero-Agent Rent</option>
-              <option value="rent_to_fix">Scrap / Rent-to-Fix</option>
-              <option value="buy_land">Direct Land Sale</option>
-              <option value="buy_house">Direct House Sale</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Direct Price (₦) *</label>
-            <input
-              type="number"
-              required
-              min={10000}
-              value={priceNgn}
-              onChange={(e) => setPriceNgn(Number(e.target.value))}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Bedrooms (0 for land)</label>
-            <input
-              type="number"
-              min={0}
-              value={bedrooms}
-              onChange={(e) => setBedrooms(Number(e.target.value))}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Landlord / Owner Name *</label>
-            <input
-              type="text"
-              required
-              value={landlordName}
-              onChange={(e) => setLandlordName(e.target.value)}
-              placeholder="Must match ID / Title Document"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Direct Phone / WhatsApp *</label>
-            <input
-              type="text"
-              required
-              value={landlordPhone}
-              onChange={(e) => setLandlordPhone(e.target.value)}
-              placeholder="+234 803 ..."
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            />
-          </div>
-        </div>
-
-        <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={isScrap}
-            onChange={(e) => setIsScrap(e.target.checked)}
-            className="rounded border-slate-300"
-          />
-          <span>Disclosed Distress / Scrap / Fixer-Upper Deal (Lower price due to repairs or urgent sale)</span>
-        </label>
-
-        {/* Document Verification Inputs */}
-        <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-3">
-          <div className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-            <FileText className="w-4 h-4 text-emerald-700" />
-            Submitted Title &amp; Identity Proof
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {DOC_OPTIONS.map((doc) => {
-              const active = selectedDocs.includes(doc);
-              return (
+          {samplesOpen && (
+            <div className="absolute right-0 mt-1.5 w-64 rounded-xl border border-slate-200 bg-white shadow-lg p-1.5 z-20 space-y-0.5">
+              {DEMO_PRESETS.map((preset) => (
                 <button
-                  key={doc}
+                  key={preset.label}
                   type="button"
-                  onClick={() => toggleDoc(doc)}
-                  className={`text-xs font-semibold px-3 py-1.5 rounded-full border transition cursor-pointer ${
-                    active
-                      ? "bg-emerald-800 text-white border-emerald-800"
-                      : "bg-white text-slate-700 border-slate-300 hover:bg-slate-100"
-                  }`}
+                  onClick={() => applyPreset(preset)}
+                  className="w-full text-left px-3 py-2 rounded-lg text-xs font-medium text-slate-700 hover:bg-slate-100 cursor-pointer"
                 >
-                  {doc}
+                  {preset.label}
                 </button>
-              );
-            })}
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Clean 3-Step Indicator */}
+      <div className="grid grid-cols-3 gap-2">
+        {[
+          { num: 1, label: "1. Describe" },
+          { num: 2, label: "2. Details & Price" },
+          { num: 3, label: "3. Proof & Publish" },
+        ].map((item) => {
+          const active = step === item.num;
+          const completed = step > item.num;
+          return (
+            <button
+              key={item.num}
+              type="button"
+              onClick={() => setStep(item.num as 1 | 2 | 3)}
+              className={`py-2.5 px-3 rounded-xl border text-xs font-semibold text-left transition cursor-pointer ${
+                active
+                  ? "border-[#0b4f3a] bg-white text-[#0b4f3a] shadow-sm"
+                  : completed
+                  ? "border-emerald-200 bg-emerald-50/50 text-emerald-800"
+                  : "border-slate-200 bg-white text-slate-400"
+              }`}
+            >
+              {item.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Step 1: Voice or Text */}
+      {step === 1 && (
+        <section className="animate-fade-up rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-semibold text-slate-900">
+                Describe the house or land
+              </h2>
+              <p className="text-xs text-slate-500">
+                Type or speak in English or Nigerian Pidgin—AI extracts structure automatically.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleVoiceDictation}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium border transition cursor-pointer ${
+                listening
+                  ? "bg-red-50 border-red-200 text-red-700 animate-pulse"
+                  : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100"
+              }`}
+            >
+              {listening ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
+              {listening ? "Listening..." : "Voice"}
+            </button>
           </div>
 
-          <input
-            type="text"
-            value={docNotes}
-            onChange={(e) => setDocNotes(e.target.value)}
-            placeholder="Optional Document OCR / Reference Text (e.g. Owner: Effiong Asuquo | Survey: CRS/SUR/2024/11)"
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+          <textarea
+            rows={4}
+            value={rawInput}
+            onChange={(e) => setRawInput(e.target.value)}
+            placeholder="e.g. '2 bedroom flat in Ikot Ansa Calabar, borehole dey, prepaid meter dey, 320k per year urgent. No agent fee.'"
+            className="w-full rounded-xl border border-slate-200 p-3 text-sm text-slate-900 focus:outline-none focus:border-[#0b4f3a]"
           />
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-            <label className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-white p-3 text-center cursor-pointer hover:border-emerald-500">
-              <Camera className="w-5 h-5 text-emerald-700 mb-1" />
+          {errorMsg && (
+            <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+              {errorMsg}
+            </div>
+          )}
+
+          <div className="flex items-center justify-between pt-1">
+            <button
+              type="button"
+              onClick={() => setStep(2)}
+              className="text-xs font-medium text-slate-500 hover:text-slate-800 cursor-pointer"
+            >
+              Fill manually instead
+            </button>
+            <button
+              type="button"
+              onClick={handleAnalyzeAndContinue}
+              disabled={analyzingDraft}
+              className="inline-flex items-center gap-2 rounded-xl bg-[#0b4f3a] hover:bg-[#083d2d] disabled:opacity-60 text-white px-5 py-2.5 text-sm font-semibold transition cursor-pointer"
+            >
+              <span>{analyzingDraft ? "Analyzing..." : "Continue"}</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* Step 2: Structured Details & Price Coach */}
+      {step === 2 && (
+        <section className="animate-fade-up rounded-2xl border border-slate-200 bg-white p-5 space-y-5">
+          {draft && (
+            <div className="rounded-xl border border-slate-200 bg-slate-50 overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setCoachOpen((v) => !v)}
+                className="w-full px-4 py-2.5 flex items-center justify-between text-xs font-semibold text-slate-800 cursor-pointer"
+              >
+                <span>
+                  AI Pricing Insight · Saves buyer {formatNaira(draft.agent_fee_saved_ngn)} in agent fees
+                </span>
+                <ChevronDown
+                  className={`w-4 h-4 text-slate-400 transition-transform duration-200 ${
+                    coachOpen ? "rotate-180" : ""
+                  }`}
+                />
+              </button>
+              <div className="accordion-panel" data-open={coachOpen}>
+                <div className="accordion-inner">
+                  <div className="px-4 pb-3 pt-1 border-t border-slate-200/70 text-xs text-slate-600 space-y-1">
+                    <p>{draft.vacancy_coaching_message}</p>
+                    {draft.repair_estimate.estimated_cost_ngn > 0 && (
+                      <p className="font-medium text-slate-800">
+                        Estimated repairs: ~{formatNaira(draft.repair_estimate.estimated_cost_ngn)} (
+                        {draft.repair_estimate.recommended_rent_offset_months}-month Rent-to-Fix offset)
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-medium text-slate-600 mb-1">Listing Title *</label>
+              <input
+                type="text"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">State</label>
+              <select
+                value={state}
+                onChange={(e) => setState(e.target.value)}
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm bg-white"
+              >
+                <option value="Cross River">Cross River</option>
+                <option value="Lagos">Lagos</option>
+                <option value="FCT Abuja">FCT Abuja</option>
+                <option value="Rivers">Rivers</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">LGA</label>
+              <input
+                type="text"
+                value={lga}
+                onChange={(e) => setLga(e.target.value)}
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">Neighborhood</label>
+              <input
+                type="text"
+                value={neighborhood}
+                onChange={(e) => setNeighborhood(e.target.value)}
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">Deal Type</label>
+              <select
+                value={dealType}
+                onChange={(e) => setDealType(e.target.value as DealType)}
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm bg-white"
+              >
+                <option value="rent">Rent</option>
+                <option value="rent_to_fix">Rent-to-Fix (Fixer-Upper)</option>
+                <option value="buy_land">Buy Land</option>
+                <option value="buy_house">Buy House</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">Direct Price (₦)</label>
+              <input
+                type="number"
+                min={10000}
+                value={priceNgn}
+                onChange={(e) => setPriceNgn(Number(e.target.value))}
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">Bedrooms (0 for land)</label>
+              <input
+                type="number"
+                min={0}
+                value={bedrooms}
+                onChange={(e) => setBedrooms(Number(e.target.value))}
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+              />
+            </div>
+          </div>
+
+          <label className="inline-flex items-center gap-2 text-xs text-slate-600 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={isScrap}
+              onChange={(e) => setIsScrap(e.target.checked)}
+              className="rounded border-slate-300"
+            />
+            <span>Disclosed distress sale or fixer-upper condition</span>
+          </label>
+
+          <div className="flex items-center justify-between pt-2 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={() => setStep(1)}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" /> Back
+            </button>
+            <button
+              type="button"
+              onClick={() => setStep(3)}
+              className="inline-flex items-center gap-2 rounded-xl bg-[#0b4f3a] hover:bg-[#083d2d] text-white px-5 py-2.5 text-sm font-semibold transition cursor-pointer"
+            >
+              <span>Next: Ownership Proof</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* Step 3: Ownership Proof & Audit */}
+      {step === 3 && (
+        <form
+          onSubmit={handlePublish}
+          className="animate-fade-up rounded-2xl border border-slate-200 bg-white p-5 space-y-5"
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">
+                Owner / Landlord Name *
+              </label>
+              <input
+                type="text"
+                required
+                value={landlordName}
+                onChange={(e) => setLandlordName(e.target.value)}
+                placeholder="Must match ID / document"
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">
+                Direct Phone / WhatsApp *
+              </label>
+              <input
+                type="text"
+                required
+                value={landlordPhone}
+                onChange={(e) => setLandlordPhone(e.target.value)}
+                placeholder="+234 803 ..."
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-2.5">
+            <label className="block text-xs font-medium text-slate-600">
+              Select Available Verification Documents
+            </label>
+            <div className="flex flex-wrap gap-1.5">
+              {DOC_OPTIONS.map((doc) => {
+                const active = selectedDocs.includes(doc);
+                return (
+                  <button
+                    key={doc}
+                    type="button"
+                    onClick={() => toggleDoc(doc)}
+                    className={`text-xs font-medium px-3 py-1.5 rounded-full border transition cursor-pointer ${
+                      active
+                        ? "bg-slate-900 text-white border-slate-900"
+                        : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                    }`}
+                  >
+                    {doc}
+                  </button>
+                );
+              })}
+            </div>
+
+            <input
+              type="text"
+              value={docNotes}
+              onChange={(e) => setDocNotes(e.target.value)}
+              placeholder="Optional reference details (e.g. Owner name, Survey Plan number)"
+              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50/50 p-4 text-center cursor-pointer hover:border-[#0b4f3a] transition">
+              <Camera className="w-5 h-5 text-slate-500 mb-1" />
               <span className="text-xs font-semibold text-slate-800">
-                Upload Property Photos ({propertyPhotos.length} selected)
+                Property Photos ({propertyPhotos.length})
               </span>
-              <span className="text-[11px] text-slate-500">AI checks watermarks, walls &amp; condition</span>
+              <span className="text-[11px] text-slate-500">Checked for condition &amp; watermarks</span>
               <input
                 type="file"
                 accept="image/*"
@@ -535,12 +621,12 @@ export default function ListPropertyPage() {
               />
             </label>
 
-            <label className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-white p-3 text-center cursor-pointer hover:border-emerald-500">
-              <Upload className="w-5 h-5 text-emerald-700 mb-1" />
+            <label className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50/50 p-4 text-center cursor-pointer hover:border-[#0b4f3a] transition">
+              <Upload className="w-5 h-5 text-slate-500 mb-1" />
               <span className="text-xs font-semibold text-slate-800">
-                Upload ID / Survey / Utility Bill ({docPhotos.length} selected)
+                ID / Title Scan ({docPhotos.length})
               </span>
-              <span className="text-[11px] text-slate-500">Gemini OCR extracts owner name &amp; ref</span>
+              <span className="text-[11px] text-slate-500">OCR verifies owner &amp; location match</span>
               <input
                 type="file"
                 accept="image/*"
@@ -550,45 +636,53 @@ export default function ListPropertyPage() {
               />
             </label>
           </div>
-        </div>
 
-        {errorMsg && (
-          <div className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs font-semibold text-red-700 flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 shrink-0" />
-            {errorMsg}
+          {errorMsg && (
+            <div className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs font-medium text-red-700 flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              {errorMsg}
+            </div>
+          )}
+
+          <div className="flex items-center justify-between pt-2 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={() => setStep(2)}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" /> Back
+            </button>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="rounded-xl bg-[#0b4f3a] hover:bg-[#083d2d] disabled:opacity-60 text-white px-5 py-2.5 text-sm font-semibold transition cursor-pointer"
+            >
+              {submitting ? "Auditing..." : "Verify & Publish"}
+            </button>
           </div>
-        )}
+        </form>
+      )}
 
-        <button
-          type="submit"
-          disabled={submitting}
-          className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-800 hover:bg-emerald-900 disabled:opacity-60 text-white px-6 py-3 text-sm font-bold shadow transition cursor-pointer"
-        >
-          <ShieldCheck className="w-4 h-4" />
-          {submitting ? "Running AI Verification Audit..." : "2. Run AI Trust Audit & Publish"}
-        </button>
-      </form>
-
-      {/* Live Audit Result Card */}
+      {/* Audit Result */}
       {published && (
         <section
-          className={`rounded-2xl border p-5 space-y-3 ${
+          className={`animate-fade-up rounded-2xl border p-5 space-y-3 ${
             published.verification.tier === "High Scam Risk — Quarantined"
-              ? "bg-red-50 border-red-300"
-              : "bg-emerald-50 border-emerald-300"
+              ? "bg-red-50 border-red-200"
+              : "bg-white border-emerald-200"
           }`}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               {published.verification.tier === "High Scam Risk — Quarantined" ? (
-                <ShieldAlert className="w-6 h-6 text-red-600" />
+                <ShieldAlert className="w-5 h-5 text-red-700" />
               ) : (
-                <CheckCircle2 className="w-6 h-6 text-emerald-700" />
+                <CheckCircle2 className="w-5 h-5 text-[#0b4f3a]" />
               )}
-              <h3 className="text-base font-extrabold text-slate-900">
+              <h3 className="text-sm font-bold text-slate-900">
                 {published.verification.tier === "High Scam Risk — Quarantined"
-                  ? "Blocked & Quarantined by ZeroAgent AI Shield!"
-                  : "Property Verified & Published to Marketplace!"}
+                  ? "Blocked & Quarantined by ZeroAgent AI"
+                  : "Verified & Published"}
               </h3>
             </div>
             <TrustBadge
@@ -597,26 +691,15 @@ export default function ListPropertyPage() {
             />
           </div>
 
-          <p className="text-xs text-slate-700">{published.verification.next_verification_step}</p>
+          <p className="text-xs text-slate-600">{published.verification.next_verification_step}</p>
 
           <div className="space-y-1.5">
             {published.verification.flags.map((f, i) => (
               <div
                 key={i}
-                className="text-xs bg-white/90 rounded-lg px-3 py-2 border border-slate-200"
+                className="text-xs bg-slate-50 rounded-lg px-3 py-2 border border-slate-200 text-slate-700"
               >
-                <strong
-                  className={
-                    f.severity === "red"
-                      ? "text-red-700"
-                      : f.severity === "yellow"
-                      ? "text-amber-700"
-                      : "text-emerald-800"
-                  }
-                >
-                  [{f.severity.toUpperCase()}] {f.title}:
-                </strong>{" "}
-                {f.detail}
+                <strong className="text-slate-900">{f.title}:</strong> {f.detail}
               </div>
             ))}
           </div>
@@ -624,9 +707,9 @@ export default function ListPropertyPage() {
           <div className="pt-1">
             <Link
               href="/"
-              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 text-white px-4 py-2 text-xs font-bold hover:bg-slate-800"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 text-white px-4 py-2 text-xs font-semibold hover:bg-slate-800"
             >
-              View in Live Marketplace →
+              View in Marketplace →
             </Link>
           </div>
         </section>

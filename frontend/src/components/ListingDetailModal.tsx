@@ -4,13 +4,11 @@ import { useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
   Copy,
-  FileCheck2,
-  Hammer,
   MapPin,
   Phone,
   ShieldAlert,
-  Sparkles,
   X,
   XCircle,
 } from "lucide-react";
@@ -18,21 +16,83 @@ import { assetUrl, formatNaira, generateAgreement } from "@/lib/api";
 import type { AgreementResponse, Listing } from "@/lib/types";
 import { TrustBadge } from "./TrustBadge";
 
+type ModalTab = "overview" | "audit" | "agreement";
+
+function AccordionRow({
+  title,
+  statusText,
+  statusTone,
+  defaultOpen = false,
+  children,
+}: {
+  title: string;
+  statusText: string;
+  statusTone: "good" | "warn" | "bad";
+  defaultOpen?: boolean;
+  children: React.ReactNode;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  const pillClass =
+    statusTone === "good"
+      ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+      : statusTone === "warn"
+      ? "bg-amber-50 text-amber-800 border-amber-200"
+      : "bg-red-50 text-red-800 border-red-200";
+
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-slate-50/80 transition cursor-pointer"
+      >
+        <span className="text-sm font-semibold text-slate-900">{title}</span>
+        <div className="flex items-center gap-2 shrink-0">
+          <span className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${pillClass}`}>
+            {statusText}
+          </span>
+          <ChevronDown
+            className={`w-4 h-4 text-slate-400 transition-transform duration-200 ${
+              open ? "rotate-180" : ""
+            }`}
+          />
+        </div>
+      </button>
+      <div className="accordion-panel" data-open={open}>
+        <div className="accordion-inner">
+          <div className="px-4 pb-3.5 pt-1 text-xs text-slate-600 border-t border-slate-100 space-y-1.5">
+            {children}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function ListingDetailModal({
   listing,
+  language = "en",
   onClose,
 }: {
   listing: Listing;
+  language?: "en" | "pidgin";
   onClose: () => void;
 }) {
   const { verification } = listing;
   const isQuarantined = verification.tier === "High Scam Risk — Quarantined";
+
+  const [activeTab, setActiveTab] = useState<ModalTab>(isQuarantined ? "audit" : "overview");
+  const [showPidgin, setShowPidgin] = useState(language === "pidgin");
+  const [repairsOpen, setRepairsOpen] = useState(false);
+
   const [buyerName, setBuyerName] = useState("");
   const [buyerPhone, setBuyerPhone] = useState("");
   const [agreement, setAgreement] = useState<AgreementResponse | null>(null);
   const [loadingAgreement, setLoadingAgreement] = useState(false);
   const [copied, setCopied] = useState(false);
   const [agreementError, setAgreementError] = useState("");
+  const [pidginOpen, setPidginOpen] = useState(true);
+  const [checklistOpen, setChecklistOpen] = useState(false);
 
   const handleGenerateAgreement = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -47,7 +107,7 @@ export function ListingDetailModal({
       });
       setAgreement(res);
     } catch {
-      setAgreementError("Could not generate agreement right now. Check backend connection.");
+      setAgreementError("Could not generate agreement right now.");
     } finally {
       setLoadingAgreement(false);
     }
@@ -63,308 +123,458 @@ export function ListingDetailModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
-      <div className="bg-white rounded-2xl max-w-4xl w-full max-h-[92vh] overflow-y-auto shadow-2xl border border-slate-200">
-        {/* Header */}
-        <div className="sticky top-0 z-10 bg-white/95 backdrop-blur border-b border-slate-200 px-5 py-4 flex items-start justify-between gap-4">
-          <div>
-            <div className="flex flex-wrap items-center gap-2 mb-1">
-              <TrustBadge tier={verification.tier} score={verification.trust_score} />
-              <span className="text-xs font-medium text-slate-500">
-                Audited by: {verification.ai_mode === "gemini" ? "Gemini Vision + Rules" : "ZeroAgent Audit Engine"}
-              </span>
-            </div>
-            <h2 className="text-lg sm:text-xl font-bold text-slate-900">{listing.title}</h2>
-            <p className="text-xs text-slate-600 flex items-center gap-1 mt-0.5">
-              <MapPin className="w-3.5 h-3.5 text-emerald-700" />
-              {listing.neighborhood}, {listing.lga} LGA, {listing.state} State
-            </p>
-          </div>
-          <button
-            onClick={onClose}
-            className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800 cursor-pointer"
-            aria-label="Close"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        <div className="p-5 space-y-6">
-          {/* Top split: Photo + Pricing Savings */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            <div className="rounded-xl overflow-hidden border border-slate-200 bg-slate-100 h-60">
-              {listing.image_urls[0] && (
-                <img
-                  src={assetUrl(listing.image_urls[0])}
-                  alt={listing.title}
-                  className="w-full h-full object-cover"
-                />
-              )}
-            </div>
-
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 flex flex-col justify-between gap-3">
-              <div>
-                <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                  Direct Owner Price (0% Agent Fee)
-                </div>
-                <div className="flex items-baseline gap-2 mt-1">
-                  <span className="text-3xl font-extrabold text-slate-900">
-                    {formatNaira(listing.price_ngn)}
-                  </span>
-                  <span className="text-sm text-slate-600">
-                    {listing.price_unit === "per_year" ? "per year" : "outright"}
-                  </span>
-                </div>
-
-                {!isQuarantined ? (
-                  <div className="mt-3 rounded-lg bg-emerald-50 border border-emerald-200 p-3 text-xs text-emerald-900 space-y-1">
-                    <div className="font-bold text-emerald-800">
-                      You save {formatNaira(verification.pricing_audit.estimated_agent_fee_saved_ngn)} upfront!
-                    </div>
-                    <div>
-                      Typical agent-listed total:{" "}
-                      <span className="line-through text-slate-500">
-                        {formatNaira(verification.pricing_audit.typical_total_with_agent_ngn)}
-                      </span>{" "}
-                      ({verification.pricing_audit.assessment})
-                    </div>
-                    <div className="text-emerald-700">{verification.pricing_audit.coaching_tip}</div>
-                  </div>
-                ) : (
-                  <div className="mt-3 rounded-lg bg-red-50 border border-red-200 p-3 text-xs text-red-900 font-semibold flex items-start gap-2">
-                    <ShieldAlert className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
-                    <span>{verification.next_verification_step}</span>
-                  </div>
-                )}
+    <div
+      className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="animate-modal-in bg-white rounded-2xl max-w-3xl w-full max-h-[90vh] flex flex-col shadow-xl border border-slate-200 overflow-hidden">
+        {/* Clean Header */}
+        <div className="px-5 pt-4 pb-0 border-b border-slate-200 bg-white">
+          <div className="flex items-start justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <TrustBadge tier={verification.tier} score={verification.trust_score} />
               </div>
-
-              <div className="border-t border-slate-200 pt-3 flex items-center justify-between gap-2 text-xs">
-                <div>
-                  <div className="text-slate-500">Direct Landlord / Seller</div>
-                  <div className="font-bold text-slate-900">{listing.landlord_name}</div>
-                </div>
-                {!isQuarantined && (
-                  <a
-                    href={`tel:${listing.landlord_phone}`}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-800 hover:bg-emerald-900 text-white px-3 py-2 font-semibold transition"
-                  >
-                    <Phone className="w-3.5 h-3.5" />
-                    {listing.landlord_phone}
-                  </a>
-                )}
-              </div>
+              <h2 className="text-lg font-bold text-slate-900 leading-snug">{listing.title}</h2>
+              <p className="text-xs text-slate-500 flex items-center gap-1">
+                <MapPin className="w-3.5 h-3.5 text-slate-400" />
+                {listing.neighborhood}, {listing.lga} · {listing.state}
+              </p>
             </div>
+            <button
+              onClick={onClose}
+              className="p-2 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition cursor-pointer"
+              aria-label="Close"
+            >
+              <X className="w-5 h-5" />
+            </button>
           </div>
 
-          {/* Description + Pidgin summary */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="rounded-xl border border-slate-200 p-4">
-              <h3 className="text-sm font-bold text-slate-900 mb-1.5">Property Details</h3>
-              <p className="text-sm text-slate-700 leading-relaxed">{listing.description}</p>
-              <div className="flex flex-wrap gap-1.5 mt-3">
-                {listing.amenities.map((am) => (
-                  <span
-                    key={am}
-                    className="text-[11px] font-medium bg-slate-100 text-slate-700 px-2.5 py-1 rounded-full"
-                  >
-                    {am}
-                  </span>
-                ))}
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4">
-              <h3 className="text-sm font-bold text-amber-900 mb-1.5">Pidgin Quick Summary</h3>
-              <p className="text-sm text-amber-950 leading-relaxed">{listing.pidgin_summary}</p>
-              <div className="mt-3 text-xs text-amber-900 bg-white/80 rounded-lg p-2.5 border border-amber-200">
-                <strong>Flood &amp; Area Risk ({verification.flood_risk_level}):</strong>{" "}
-                {verification.flood_risk_note}
-              </div>
-            </div>
-          </div>
-
-          {/* AI Trust & Verification Breakdown */}
-          <div className="rounded-xl border border-slate-200 p-4 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <FileCheck2 className="w-5 h-5 text-emerald-700" />
-                2-Tier AI Verification &amp; Scam Audit
-              </h3>
-              <span className="text-xs font-semibold text-slate-600">
-                Area Benchmark: {formatNaira(verification.pricing_audit.benchmark_min_ngn)} –{" "}
-                {formatNaira(verification.pricing_audit.benchmark_max_ngn)}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-              <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 space-y-1">
-                <div className="font-bold text-slate-800">Document OCR &amp; Title Check</div>
-                <div>
-                  Docs:{" "}
-                  <span className="font-medium">
-                    {verification.document_audit.submitted_doc_types.join(", ") || "None"}
-                  </span>
-                </div>
-                <div>
-                  Extracted Owner:{" "}
-                  <span className="font-medium">
-                    {verification.document_audit.extracted_owner_name || "N/A"}
-                  </span>
-                </div>
-                <div>
-                  Ref ID:{" "}
-                  <span className="font-mono text-[11px]">
-                    {verification.document_audit.extracted_reference_id || "Pending"}
-                  </span>
-                </div>
-                <p className="text-slate-600 pt-1">{verification.document_audit.notes}</p>
-              </div>
-
-              <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 space-y-1">
-                <div className="font-bold text-slate-800">Photo &amp; Wall-Warning Scan</div>
-                <div>
-                  Condition: <span className="font-semibold">{verification.photo_audit.detected_condition}</span>
-                </div>
-                <div>
-                  Watermark/Recycled:{" "}
-                  <span className={verification.photo_audit.watermark_or_reused_detected ? "text-red-600 font-bold" : "text-emerald-700 font-semibold"}>
-                    {verification.photo_audit.watermark_or_reused_detected ? "FLAGGED" : "Clear"}
-                  </span>
-                </div>
-                <div>
-                  Dispute/Demolition Sign:{" "}
-                  <span className={verification.photo_audit.dispute_or_demolition_sign_detected ? "text-red-600 font-bold" : "text-emerald-700 font-semibold"}>
-                    {verification.photo_audit.dispute_or_demolition_sign_detected ? "FLAGGED" : "None"}
-                  </span>
-                </div>
-                <p className="text-slate-600 pt-1">{verification.photo_audit.notes}</p>
-              </div>
-
-              <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 space-y-1">
-                <div className="font-bold text-slate-800">Next Verification Step</div>
-                <p className="text-slate-700 leading-relaxed">{verification.next_verification_step}</p>
-              </div>
-            </div>
-
-            {/* Flags */}
-            <div className="space-y-2">
-              {verification.flags.map((flag, i) => (
-                <div
-                  key={`${flag.title}-${i}`}
-                  className={`rounded-lg border px-3 py-2 text-xs flex items-start gap-2 ${
-                    flag.severity === "green"
-                      ? "bg-emerald-50 border-emerald-200 text-emerald-900"
-                      : flag.severity === "yellow"
-                      ? "bg-amber-50 border-amber-200 text-amber-900"
-                      : "bg-red-50 border-red-200 text-red-900"
+          {/* 3 Clean Tabs */}
+          <div className="flex items-center gap-6 mt-4">
+            {[
+              { id: "overview", label: "Overview" },
+              { id: "audit", label: "Trust Audit" },
+              ...(!isQuarantined ? [{ id: "agreement", label: "Direct Agreement" }] : []),
+            ].map((tab) => {
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id as ModalTab)}
+                  className={`pb-3 text-sm font-semibold border-b-2 transition cursor-pointer ${
+                    active
+                      ? "border-[#0b4f3a] text-[#0b4f3a]"
+                      : "border-transparent text-slate-500 hover:text-slate-800"
                   }`}
                 >
-                  {flag.severity === "green" ? (
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                  ) : flag.severity === "yellow" ? (
-                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                  ) : (
-                    <XCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Scrollable Body */}
+        <div className="p-5 overflow-y-auto space-y-5 flex-1 bg-[#f8fafc]">
+          {activeTab === "overview" && (
+            <div className="animate-fade-up space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="rounded-xl overflow-hidden border border-slate-200 bg-white h-52">
+                  {listing.image_urls[0] && (
+                    <img
+                      src={assetUrl(listing.image_urls[0])}
+                      alt={listing.title}
+                      className="w-full h-full object-cover"
+                    />
                   )}
+                </div>
+
+                <div className="rounded-xl border border-slate-200 bg-white p-4 flex flex-col justify-between gap-3">
                   <div>
-                    <span className="font-bold">{flag.title}:</span> {flag.detail}
+                    <div className="text-xs font-medium text-slate-500">Direct Owner Price</div>
+                    <div className="flex items-baseline gap-1.5 mt-0.5">
+                      <span className="text-2xl font-bold text-slate-900">
+                        {formatNaira(listing.price_ngn)}
+                      </span>
+                      <span className="text-xs text-slate-500">
+                        {listing.price_unit === "per_year" ? "/ year" : "outright"}
+                      </span>
+                    </div>
+
+                    {!isQuarantined ? (
+                      <div className="mt-2.5 text-xs text-slate-600 space-y-1">
+                        <div className="font-semibold text-[#047857]">
+                          Saves {formatNaira(verification.pricing_audit.estimated_agent_fee_saved_ngn)} in agent fees
+                        </div>
+                        <div>
+                          With agent:{" "}
+                          <span className="line-through text-slate-400">
+                            {formatNaira(verification.pricing_audit.typical_total_with_agent_ngn)}
+                          </span>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="mt-2.5 rounded-lg bg-red-50 border border-red-200 p-2.5 text-xs text-red-800 font-medium flex items-start gap-2">
+                        <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
+                        <span>{verification.next_verification_step}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="border-t border-slate-100 pt-3 flex items-center justify-between gap-2">
+                    <div className="text-xs">
+                      <div className="text-slate-400">Owner</div>
+                      <div className="font-semibold text-slate-900">{listing.landlord_name}</div>
+                    </div>
+                    {!isQuarantined && (
+                      <a
+                        href={`tel:${listing.landlord_phone}`}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#0b4f3a] hover:bg-[#083d2d] text-white px-3 py-2 text-xs font-semibold transition"
+                      >
+                        <Phone className="w-3.5 h-3.5" />
+                        Call Owner
+                      </a>
+                    )}
                   </div>
                 </div>
-              ))}
-            </div>
-          </div>
+              </div>
 
-          {/* Scrap-to-Value / Repair Offset Card */}
-          {verification.repair_estimate.estimated_cost_ngn > 0 && (
-            <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 space-y-2">
-              <h3 className="text-sm font-bold text-amber-950 flex items-center gap-2">
-                <Hammer className="w-4 h-4 text-amber-700" />
-                Scrap-to-Value True Cost &amp; Repair Estimate (
-                {formatNaira(verification.repair_estimate.estimated_cost_ngn)})
-              </h3>
-              <p className="text-xs text-amber-900">{verification.repair_estimate.summary}</p>
-              <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs text-amber-950 pt-1">
-                {verification.repair_estimate.checklist.map((item) => (
-                  <li key={item} className="bg-white/80 rounded-md px-2.5 py-1.5 border border-amber-200">
-                    • {item}
-                  </li>
-                ))}
-              </ul>
+              {/* Clean Description with EN / Pidgin toggle */}
+              <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-900">Property Summary</span>
+                  <div className="inline-flex rounded-md border border-slate-200 p-0.5 text-[11px] font-medium">
+                    <button
+                      type="button"
+                      onClick={() => setShowPidgin(false)}
+                      className={`px-2 py-0.5 rounded cursor-pointer ${
+                        !showPidgin ? "bg-slate-900 text-white" : "text-slate-600"
+                      }`}
+                    >
+                      English
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowPidgin(true)}
+                      className={`px-2 py-0.5 rounded cursor-pointer ${
+                        showPidgin ? "bg-slate-900 text-white" : "text-slate-600"
+                      }`}
+                    >
+                      Pidgin
+                    </button>
+                  </div>
+                </div>
+                <p className="text-sm text-slate-700 leading-relaxed">
+                  {showPidgin ? listing.pidgin_summary : listing.description}
+                </p>
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {listing.amenities.map((am) => (
+                    <span
+                      key={am}
+                      className="text-[11px] font-medium bg-slate-100 text-slate-700 px-2.5 py-1 rounded-full"
+                    >
+                      {am}
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              {/* Collapsible Repair Offset Details */}
+              {verification.repair_estimate.estimated_cost_ngn > 0 && (
+                <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => setRepairsOpen((v) => !v)}
+                    className="w-full px-4 py-3 flex items-center justify-between text-left hover:bg-slate-50 transition cursor-pointer"
+                  >
+                    <div>
+                      <div className="text-sm font-semibold text-slate-900">
+                        Estimated Repair Breakdown · {formatNaira(verification.repair_estimate.estimated_cost_ngn)}
+                      </div>
+                      <div className="text-xs text-slate-500">
+                        {verification.repair_estimate.recommended_rent_offset_months > 0
+                          ? `Eligible for ${verification.repair_estimate.recommended_rent_offset_months}-month Rent-to-Fix offset`
+                          : "Estimated clearing / touch-up items"}
+                      </div>
+                    </div>
+                    <ChevronDown
+                      className={`w-4 h-4 text-slate-400 transition-transform duration-200 ${
+                        repairsOpen ? "rotate-180" : ""
+                      }`}
+                    />
+                  </button>
+                  <div className="accordion-panel" data-open={repairsOpen}>
+                    <div className="accordion-inner">
+                      <div className="px-4 pb-3.5 pt-2 border-t border-slate-100 space-y-2 text-xs text-slate-600">
+                        <p>{verification.repair_estimate.summary}</p>
+                        <ul className="space-y-1">
+                          {verification.repair_estimate.checklist.map((item) => (
+                            <li key={item}>• {item}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
-          {/* Direct Agreement & Due Diligence Generator */}
-          {!isQuarantined && (
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-4 space-y-3">
-              <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-emerald-700" />
-                Generate Zero-Agent Direct Agreement &amp; Safety Checklist
-              </h3>
-              <form onSubmit={handleGenerateAgreement} className="flex flex-col sm:flex-row gap-2.5">
-                <input
-                  type="text"
-                  required
-                  value={buyerName}
-                  onChange={(e) => setBuyerName(e.target.value)}
-                  placeholder="Your Full Name (e.g., Iniobong Ekpo)"
-                  className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                />
-                <input
-                  type="text"
-                  value={buyerPhone}
-                  onChange={(e) => setBuyerPhone(e.target.value)}
-                  placeholder="Phone (optional)"
-                  className="sm:w-44 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                />
-                <button
-                  type="submit"
-                  disabled={loadingAgreement}
-                  className="rounded-lg bg-emerald-800 hover:bg-emerald-900 disabled:opacity-60 text-white px-4 py-2 text-sm font-semibold transition cursor-pointer"
-                >
-                  {loadingAgreement ? "Drafting..." : "Draft Agreement"}
-                </button>
-              </form>
+          {activeTab === "audit" && (
+            <div className="animate-fade-up space-y-3">
+              {/* Score Header */}
+              <div className="rounded-xl border border-slate-200 bg-white p-4 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div className="text-xs text-slate-500">Verification Confidence Score</div>
+                  <div className="text-2xl font-bold text-slate-900">
+                    {verification.trust_score} <span className="text-sm font-normal text-slate-400">/ 100</span>
+                  </div>
+                </div>
+                <div className="text-xs text-slate-600 max-w-sm">
+                  {verification.next_verification_step}
+                </div>
+              </div>
 
-              {agreementError && <p className="text-xs text-red-600">{agreementError}</p>}
+              {/* Collapsible Audit Accordions */}
+              <AccordionRow
+                title="Document OCR & Ownership Link"
+                statusText={
+                  verification.document_audit.name_matches_landlord === false
+                    ? "Mismatch"
+                    : verification.document_audit.submitted_doc_types.length > 0
+                    ? "Matched"
+                    : "Pending"
+                }
+                statusTone={
+                  verification.document_audit.name_matches_landlord === false
+                    ? "bad"
+                    : verification.document_audit.submitted_doc_types.length > 0
+                    ? "good"
+                    : "warn"
+                }
+                defaultOpen={isQuarantined}
+              >
+                <div>
+                  <strong>Documents:</strong>{" "}
+                  {verification.document_audit.submitted_doc_types.join(", ") || "None"}
+                </div>
+                <div>
+                  <strong>Extracted Owner:</strong>{" "}
+                  {verification.document_audit.extracted_owner_name || "N/A"}
+                </div>
+                <div>
+                  <strong>Reference ID:</strong>{" "}
+                  <span className="font-mono">
+                    {verification.document_audit.extracted_reference_id || "Pending"}
+                  </span>
+                </div>
+                <p>{verification.document_audit.notes}</p>
+              </AccordionRow>
+
+              <AccordionRow
+                title="Photo Authenticity & Wall-Warning Scan"
+                statusText={
+                  verification.photo_audit.watermark_or_reused_detected ||
+                  verification.photo_audit.dispute_or_demolition_sign_detected
+                    ? "Flagged"
+                    : "Clear"
+                }
+                statusTone={
+                  verification.photo_audit.watermark_or_reused_detected ||
+                  verification.photo_audit.dispute_or_demolition_sign_detected
+                    ? "bad"
+                    : "good"
+                }
+              >
+                <div>
+                  <strong>Condition:</strong> {verification.photo_audit.detected_condition}
+                </div>
+                <div>
+                  <strong>Watermarks / Reused Photos:</strong>{" "}
+                  {verification.photo_audit.watermark_or_reused_detected ? "Detected" : "None detected"}
+                </div>
+                <div>
+                  <strong>Dispute / Demolition Markings:</strong>{" "}
+                  {verification.photo_audit.dispute_or_demolition_sign_detected ? "Detected" : "None detected"}
+                </div>
+                <p>{verification.photo_audit.notes}</p>
+              </AccordionRow>
+
+              <AccordionRow
+                title="Area Price & Anomaly Benchmark"
+                statusText={verification.pricing_audit.assessment}
+                statusTone={
+                  verification.pricing_audit.assessment === "Suspicious Bait Price"
+                    ? "bad"
+                    : verification.pricing_audit.assessment === "Above Market — Coach to Reduce"
+                    ? "warn"
+                    : "good"
+                }
+              >
+                <div>
+                  <strong>Local Range:</strong>{" "}
+                  {formatNaira(verification.pricing_audit.benchmark_min_ngn)} –{" "}
+                  {formatNaira(verification.pricing_audit.benchmark_max_ngn)}
+                </div>
+                <div>
+                  <strong>Variance vs. Median:</strong> {verification.pricing_audit.variance_percent}%
+                </div>
+                <p>{verification.pricing_audit.coaching_tip}</p>
+              </AccordionRow>
+
+              <AccordionRow
+                title="Flood & Neighborhood Risk"
+                statusText={`${verification.flood_risk_level} Risk`}
+                statusTone={
+                  verification.flood_risk_level === "High"
+                    ? "bad"
+                    : verification.flood_risk_level === "Moderate"
+                    ? "warn"
+                    : "good"
+                }
+              >
+                <p>{verification.flood_risk_note}</p>
+              </AccordionRow>
+
+              {/* Audit Flags */}
+              <div className="space-y-2 pt-1">
+                {verification.flags.map((flag, idx) => (
+                  <div
+                    key={idx}
+                    className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs flex items-start gap-2.5"
+                  >
+                    {flag.severity === "green" ? (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                    ) : flag.severity === "yellow" ? (
+                      <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    ) : (
+                      <XCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                    )}
+                    <div className="text-slate-600">
+                      <span className="font-semibold text-slate-900">{flag.title}:</span>{" "}
+                      {flag.detail}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {activeTab === "agreement" && !isQuarantined && (
+            <div className="animate-fade-up space-y-4">
+              <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-900">
+                    Draft Zero-Agent Direct Agreement
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Generates a plain-English memorandum, Pidgin summary, and due-diligence checklist.
+                  </p>
+                </div>
+
+                <form onSubmit={handleGenerateAgreement} className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    required
+                    value={buyerName}
+                    onChange={(e) => setBuyerName(e.target.value)}
+                    placeholder="Your Full Name (e.g., Iniobong Ekpo)"
+                    className="flex-1 rounded-lg border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:border-[#0b4f3a]"
+                  />
+                  <input
+                    type="text"
+                    value={buyerPhone}
+                    onChange={(e) => setBuyerPhone(e.target.value)}
+                    placeholder="Phone (optional)"
+                    className="sm:w-40 rounded-lg border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:border-[#0b4f3a]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={loadingAgreement}
+                    className="rounded-lg bg-[#0b4f3a] hover:bg-[#083d2d] disabled:opacity-60 text-white px-4 py-2 text-sm font-semibold transition cursor-pointer"
+                  >
+                    {loadingAgreement ? "Drafting..." : "Generate"}
+                  </button>
+                </form>
+
+                {agreementError && <p className="text-xs text-red-600">{agreementError}</p>}
+              </div>
 
               {agreement && (
-                <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3 mt-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <h4 className="font-bold text-sm text-slate-900">{agreement.agreement_title}</h4>
+                <div className="space-y-3">
+                  <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="font-semibold text-sm text-slate-900">
+                        {agreement.agreement_title}
+                      </h4>
+                      <button
+                        type="button"
+                        onClick={handleCopyAgreement}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                        {copied ? "Copied" : "Copy"}
+                      </button>
+                    </div>
+                    <pre className="whitespace-pre-wrap text-xs font-mono bg-slate-50 border border-slate-200 rounded-lg p-3 text-slate-800 overflow-x-auto">
+                      {agreement.english_agreement}
+                    </pre>
+                  </div>
+
+                  {/* Collapsible Pidgin Summary & Checklist */}
+                  <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
                     <button
                       type="button"
-                      onClick={handleCopyAgreement}
-                      className="inline-flex items-center gap-1 rounded-md border border-slate-300 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                      onClick={() => setPidginOpen((v) => !v)}
+                      className="w-full px-4 py-3 flex items-center justify-between text-sm font-semibold text-slate-900 hover:bg-slate-50 cursor-pointer"
                     >
-                      <Copy className="w-3.5 h-3.5" />
-                      {copied ? "Copied!" : "Copy Draft"}
+                      <span>Pidgin Plain Summary</span>
+                      <ChevronDown
+                        className={`w-4 h-4 text-slate-400 transition-transform duration-200 ${
+                          pidginOpen ? "rotate-180" : ""
+                        }`}
+                      />
                     </button>
-                  </div>
-
-                  <pre className="whitespace-pre-wrap text-xs font-mono bg-slate-50 border border-slate-200 rounded-lg p-3 text-slate-800 overflow-x-auto">
-                    {agreement.english_agreement}
-                  </pre>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                    <div className="rounded-lg bg-amber-50 border border-amber-200 p-3">
-                      <div className="font-bold text-amber-900 mb-1">Pidgin Plain Explanation</div>
-                      <ul className="space-y-1 text-amber-950">
-                        {agreement.pidgin_summary_points.map((pt, idx) => (
-                          <li key={idx}>• {pt}</li>
-                        ))}
-                      </ul>
-                    </div>
-                    <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-3">
-                      <div className="font-bold text-emerald-900 mb-1">Before Paying Any Kobo Checklist</div>
-                      <ul className="space-y-1 text-emerald-950">
-                        {agreement.due_diligence_checklist.map((step, idx) => (
-                          <li key={idx}>✓ {step}</li>
-                        ))}
-                      </ul>
+                    <div className="accordion-panel" data-open={pidginOpen}>
+                      <div className="accordion-inner">
+                        <ul className="px-4 pb-3.5 pt-2 border-t border-slate-100 space-y-1.5 text-xs text-slate-600">
+                          {agreement.pidgin_summary_points.map((pt, idx) => (
+                            <li key={idx}>• {pt}</li>
+                          ))}
+                        </ul>
+                      </div>
                     </div>
                   </div>
 
-                  <p className="text-[11px] font-semibold text-red-700 bg-red-50 border border-red-200 rounded-lg p-2.5">
+                  <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => setChecklistOpen((v) => !v)}
+                      className="w-full px-4 py-3 flex items-center justify-between text-sm font-semibold text-slate-900 hover:bg-slate-50 cursor-pointer"
+                    >
+                      <span>Before Paying Any Money Checklist</span>
+                      <ChevronDown
+                        className={`w-4 h-4 text-slate-400 transition-transform duration-200 ${
+                          checklistOpen ? "rotate-180" : ""
+                        }`}
+                      />
+                    </button>
+                    <div className="accordion-panel" data-open={checklistOpen}>
+                      <div className="accordion-inner">
+                        <ul className="px-4 pb-3.5 pt-2 border-t border-slate-100 space-y-1.5 text-xs text-slate-600">
+                          {agreement.due_diligence_checklist.map((step, idx) => (
+                            <li key={idx}>✓ {step}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    </div>
+                  </div>
+
+                  <p className="text-xs text-red-800 bg-red-50 border border-red-200 rounded-xl p-3">
                     {agreement.mandatory_safety_warning}
                   </p>
                 </div>

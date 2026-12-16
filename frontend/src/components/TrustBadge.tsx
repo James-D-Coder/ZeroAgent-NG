@@ -1,54 +1,67 @@
-import { ShieldAlert, ShieldCheck, ShieldQuestion, Verified } from "lucide-react";
+import { CheckCircle2, ShieldAlert, ShieldCheck, ShieldQuestion } from "lucide-react";
 import type { VerificationTier } from "@/lib/types";
 
 export function TrustBadge({
   tier,
   score,
-  compact = false,
+  overlay = false,
 }: {
   tier: VerificationTier;
   score: number;
-  compact?: boolean;
+  overlay?: boolean;
 }) {
-  const styles: Record<
+  const map: Record<
     VerificationTier,
-    { bg: string; text: string; border: string; icon: typeof ShieldCheck }
+    { label: string; inlineClass: string; dotClass: string; icon: typeof ShieldCheck }
   > = {
     "Registry & Physically Verified": {
-      bg: "bg-emerald-50",
-      text: "text-emerald-800",
-      border: "border-emerald-300",
-      icon: Verified,
+      label: "Registry Verified",
+      inlineClass: "bg-emerald-50 text-emerald-800 border-emerald-200",
+      dotClass: "text-emerald-600",
+      icon: CheckCircle2,
     },
     "AI Pre-Screened": {
-      bg: "bg-teal-50",
-      text: "text-teal-800",
-      border: "border-teal-300",
+      label: "AI Pre-Screened",
+      inlineClass: "bg-slate-100 text-slate-800 border-slate-200",
+      dotClass: "text-[#0b4f3a]",
       icon: ShieldCheck,
     },
     "Needs Manual Review": {
-      bg: "bg-amber-50",
-      text: "text-amber-800",
-      border: "border-amber-300",
+      label: "Needs Review",
+      inlineClass: "bg-amber-50 text-amber-800 border-amber-200",
+      dotClass: "text-amber-600",
       icon: ShieldQuestion,
     },
     "High Scam Risk — Quarantined": {
-      bg: "bg-red-50",
-      text: "text-red-800",
-      border: "border-red-300",
+      label: "Blocked Scam",
+      inlineClass: "bg-red-50 text-red-800 border-red-200",
+      dotClass: "text-red-600",
       icon: ShieldAlert,
     },
   };
 
-  const cfg = styles[tier];
+  const cfg = map[tier];
   const Icon = cfg.icon;
+
+  if (overlay) {
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded-full bg-white/95 backdrop-blur-sm border border-slate-200/90 px-2.5 py-1 text-[11px] font-semibold text-slate-800 shadow-sm">
+        <Icon className={`w-3.5 h-3.5 shrink-0 ${cfg.dotClass}`} />
+        <span>
+          {cfg.label} · {score}
+        </span>
+      </span>
+    );
+  }
 
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold ${cfg.bg} ${cfg.text} ${cfg.border}`}
+      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold ${cfg.inlineClass}`}
     >
       <Icon className="w-3.5 h-3.5 shrink-0" />
-      <span>{compact ? `${score}/100` : `${tier} • ${score}/100`}</span>
+      <span>
+        {cfg.label} · {score}/100
+      </span>
     </span>
   );
 }

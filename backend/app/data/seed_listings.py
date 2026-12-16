@@ -18,46 +18,75 @@ from app.models import (
 
 
 def ensure_sample_images(uploads_dir: Path) -> None:
-    """Create crisp local SVG architectural cards for seeded listings so zero external images fail."""
+    """Create clean, text-free architectural & land SVG illustrations for seeded listings."""
     samples_dir = uploads_dir / "samples"
     samples_dir.mkdir(parents=True, exist_ok=True)
 
+    # (filename, sky_top, sky_bottom, ground, accent, kind)
     cards = [
-        ("calabar-scrap.svg", "Goldie / UNICAL Axis, Calabar", "Scrap / Fixer-Upper 2-Bed Self-Con", "#065f46", "#d97706", "Rent-to-Fix Eligible"),
-        ("akpabuyo-land.svg", "Ikot Nakanda, Akpabuyo CRS", "600sqm Direct Dry Land + Survey", "#047857", "#0f766e", "Registry Verified"),
-        ("ikorodu-flat.svg", "Agric-Owutu, Ikorodu Lagos", "Direct Landlord 2-Bedroom Flat", "#064e3b", "#059669", "Save ₦162,500 Agent Fee"),
-        ("epe-land.svg", "Ketu-Epe Corridor, Lagos", "600sqm Upland Plot + Excision", "#115e59", "#0d9488", "Distress Direct Sale"),
-        ("marian-shared.svg", "Marian / State Housing, Calabar", "3-Bed Shared / Family Flat", "#065f46", "#2563eb", "Co-Living Friendly"),
-        ("ajah-scam-demo.svg", "Ajah / Lekki (Flagged Demo)", "Suspicious Bait Listing — Quarantined", "#7f1d1d", "#dc2626", "Scam Shield Blocked"),
+        ("calabar-scrap.svg", "#e2e8f0", "#cbd5e1", "#94a3b8", "#b45309", "fixer"),
+        ("akpabuyo-land.svg", "#ecfdf5", "#d1fae5", "#0b4f3a", "#059669", "land"),
+        ("ikorodu-flat.svg", "#f1f5f9", "#e2e8f0", "#0f172a", "#0b4f3a", "apartment"),
+        ("epe-land.svg", "#f0fdfa", "#ccfbf1", "#115e59", "#0d9488", "land"),
+        ("marian-shared.svg", "#eff6ff", "#dbeafe", "#1e293b", "#0b4f3a", "apartment"),
+        ("ajah-scam-demo.svg", "#fef2f2", "#fee2e2", "#7f1d1d", "#b91c1c", "blocked"),
     ]
 
-    for filename, loc, title, bg1, accent, badge in cards:
+    for idx, (filename, sky1, sky2, ground, accent, kind) in enumerate(cards):
         svg_path = samples_dir / filename
+        grad_id = f"sky_{idx}"
+        if kind == "land":
+            subject = f"""
+  <path d="M0 330 Q 260 285 520 320 T 800 305 L 800 480 L 0 480 Z" fill="{ground}" opacity="0.18"/>
+  <path d="M0 365 Q 300 335 560 365 T 800 350 L 800 480 L 0 480 Z" fill="{ground}" opacity="0.32"/>
+  <!-- Surveyed plot boundary & beacon pillars -->
+  <polygon points="180,355 590,325 690,415 110,435" fill="{accent}" opacity="0.18" stroke="{accent}" stroke-width="3" stroke-dasharray="10 8"/>
+  <rect x="172" y="325" width="16" height="34" rx="3" fill="#ffffff" stroke="{ground}" stroke-width="2"/>
+  <rect x="582" y="295" width="16" height="34" rx="3" fill="#ffffff" stroke="{ground}" stroke-width="2"/>
+  <rect x="680" y="383" width="16" height="34" rx="3" fill="#ffffff" stroke="{ground}" stroke-width="2"/>
+  <rect x="104" y="402" width="16" height="34" rx="3" fill="#ffffff" stroke="{ground}" stroke-width="2"/>
+  <!-- Subtle palm / foliage silhouettes -->
+  <circle cx="655" cy="240" r="46" fill="{accent}" opacity="0.22"/>
+  <circle cx="695" cy="260" r="34" fill="{ground}" opacity="0.18"/>
+"""
+        elif kind == "blocked":
+            subject = f"""
+  <rect x="0" y="355" width="800" height="125" fill="{ground}" opacity="0.14"/>
+  <g transform="translate(260,120)">
+    <polygon points="140,10 280,100 0,100" fill="{ground}" opacity="0.35"/>
+    <rect x="28" y="100" width="224" height="150" rx="6" fill="#ffffff" stroke="{ground}" stroke-width="2" opacity="0.9"/>
+    <line x1="60" y1="130" x2="220" y2="220" stroke="{accent}" stroke-width="10" stroke-linecap="round" opacity="0.8"/>
+    <line x1="220" y1="130" x2="60" y2="220" stroke="{accent}" stroke-width="10" stroke-linecap="round" opacity="0.8"/>
+  </g>
+"""
+        else:
+            # Clean architectural Nigerian bungalow / apartment elevation
+            subject = f"""
+  <rect x="0" y="360" width="800" height="120" fill="{ground}" opacity="0.16"/>
+  <g transform="translate(210,115)">
+    <!-- Main structure -->
+    <polygon points="190,8 370,102 10,102" fill="{ground}" opacity="0.92"/>
+    <rect x="34" y="102" width="312" height="155" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
+    <!-- Windows & door -->
+    <rect x="66" y="136" width="56" height="48" rx="4" fill="{sky2}" stroke="{ground}" stroke-width="1.5"/>
+    <rect x="258" y="136" width="56" height="48" rx="4" fill="{sky2}" stroke="{ground}" stroke-width="1.5"/>
+    <rect x="162" y="148" width="56" height="109" rx="4" fill="{accent}"/>
+    <!-- Porch pillar & roof accent -->
+    <rect x="142" y="102" width="96" height="12" fill="{accent}" opacity="0.85"/>
+    <rect x="26" y="254" width="328" height="8" rx="4" fill="{ground}" opacity="0.35"/>
+  </g>
+"""
+
         svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="800" height="480" viewBox="0 0 800 480">
   <defs>
-    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="{bg1}"/>
-      <stop offset="100%" stop-color="#0f172a"/>
+    <linearGradient id="{grad_id}" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="{sky1}"/>
+      <stop offset="100%" stop-color="{sky2}"/>
     </linearGradient>
   </defs>
-  <rect width="800" height="480" fill="url(#g)" rx="20"/>
-  <circle cx="690" cy="95" r="120" fill="{accent}" opacity="0.18"/>
-  <circle cx="110" cy="410" r="140" fill="{accent}" opacity="0.14"/>
-  <!-- Stylized Nigerian house / plot silhouette -->
-  <g transform="translate(470,130)" opacity="0.9">
-    <polygon points="120,10 240,95 0,95" fill="{accent}" opacity="0.85"/>
-    <rect x="24" y="95" width="192" height="125" rx="6" fill="#f8fafc" opacity="0.92"/>
-    <rect x="96" y="145" width="48" height="75" rx="4" fill="{bg1}"/>
-    <rect x="44" y="122" width="36" height="36" rx="4" fill="{accent}" opacity="0.45"/>
-    <rect x="160" y="122" width="36" height="36" rx="4" fill="{accent}" opacity="0.45"/>
-  </g>
-  <rect x="44" y="44" width="210" height="36" rx="18" fill="{accent}"/>
-  <text x="149" y="67" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="700" fill="#ffffff" text-anchor="middle">{badge}</text>
-  <text x="44" y="210" font-family="Segoe UI, Arial, sans-serif" font-size="18" font-weight="600" fill="#a7f3d0">{loc}</text>
-  <text x="44" y="254" font-family="Segoe UI, Arial, sans-serif" font-size="28" font-weight="800" fill="#ffffff">{title}</text>
-  <text x="44" y="302" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#cbd5e1">ZeroAgent NG • Verified Direct Property</text>
-  <rect x="44" y="388" width="340" height="44" rx="10" fill="#ffffff" opacity="0.1"/>
-  <text x="64" y="415" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#e2e8f0">AI Document, Photo &amp; Price Audit Included</text>
+  <rect width="800" height="480" fill="url(#{grad_id})"/>
+  <circle cx="670" cy="92" r="42" fill="#ffffff" opacity="0.55"/>
+  {subject}
 </svg>"""
         svg_path.write_text(svg, encoding="utf-8")
 

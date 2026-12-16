@@ -2,31 +2,20 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import {
-  AlertOctagon,
-  Building2,
-  Hammer,
-  Map as MapIcon,
-  Search,
-  ShieldCheck,
-  Sparkles,
-  Wallet,
-} from "lucide-react";
+import { ChevronDown, Search, ShieldCheck, SlidersHorizontal, X } from "lucide-react";
 import { ListingCard } from "@/components/ListingCard";
 import { ListingDetailModal } from "@/components/ListingDetailModal";
-import { fetchBenchmarks, fetchListings, formatNaira, smartSearchListings } from "@/lib/api";
-import type { BenchmarksPayload, DealType, Listing } from "@/lib/types";
+import { fetchListings, smartSearchListings } from "@/lib/api";
+import type { DealType, Listing } from "@/lib/types";
 
-const QUICK_PROMPTS = [
-  "Cheap self-con near UNICAL under 250k",
-  "Verified land in Akpabuyo or Epe under 1.5M",
-  "Scrap house for Rent-to-Fix in Calabar",
-  "Zero-agent 2-bedroom flat in Ikorodu",
+const QUICK_SEARCHES = [
+  "UNICAL self-con under 250k",
+  "Akpabuyo or Epe land",
+  "Calabar Rent-to-Fix",
 ];
 
 export default function HomePage() {
   const [listings, setListings] = useState<Listing[]>([]);
-  const [benchmarks, setBenchmarks] = useState<BenchmarksPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [offlineCacheNotice, setOfflineCacheNotice] = useState(false);
@@ -35,24 +24,45 @@ export default function HomePage() {
   const [stateFilter, setStateFilter] = useState("All");
   const [dealFilter, setDealFilter] = useState<"all" | DealType>("all");
   const [showQuarantined, setShowQuarantined] = useState(false);
+  const [language, setLanguage] = useState<"en" | "pidgin">("en");
+  const [howItWorksOpen, setHowItWorksOpen] = useState(false);
+
   const [aiIntent, setAiIntent] = useState("");
   const [selectedListing, setSelectedListing] = useState<Listing | null>(null);
+
+  // Sync deal category from URL & Navbar clicks
+  useEffect(() => {
+    const syncDealFromUrl = () => {
+      const params = new URLSearchParams(window.location.search);
+      const d = params.get("deal") as DealType | null;
+      setDealFilter(d || "all");
+    };
+    syncDealFromUrl();
+
+    const onDealChange = (e: Event) => {
+      const detail = (e as CustomEvent<"all" | DealType>).detail;
+      if (detail) setDealFilter(detail);
+    };
+
+    window.addEventListener("popstate", syncDealFromUrl);
+    window.addEventListener("zeroagent:deal-change", onDealChange);
+    return () => {
+      window.removeEventListener("popstate", syncDealFromUrl);
+      window.removeEventListener("zeroagent:deal-change", onDealChange);
+    };
+  }, []);
 
   const loadData = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
-      const [{ listings: items, fromOfflineCache }, bm] = await Promise.all([
-        fetchListings({
-          include_quarantined: showQuarantined,
-          state: stateFilter,
-          deal_type: dealFilter,
-        }),
-        fetchBenchmarks().catch(() => null),
-      ]);
+      const { listings: items, fromOfflineCache } = await fetchListings({
+        include_quarantined: showQuarantined,
+        state: stateFilter,
+        deal_type: dealFilter,
+      });
       setListings(items);
       setOfflineCacheNotice(fromOfflineCache);
-      if (bm) setBenchmarks(bm);
       setAiIntent("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load listings");
@@ -83,167 +93,154 @@ export default function HomePage() {
       setListings(res.results);
       setAiIntent(res.interpreted_intent);
     } catch {
-      setError("AI search requires backend connection. Showing cached filter view.");
+      setError("Could not reach ZeroAgent AI search right now.");
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="mx-auto max-w-7xl px-4 sm:px-6 py-6 space-y-6">
-      {/* Hero Banner */}
-      <section className="rounded-3xl bg-gradient-to-br from-emerald-950 via-emerald-900 to-teal-900 text-white p-6 sm:p-8 shadow-lg relative overflow-hidden">
-        <div className="relative z-10 max-w-3xl space-y-4">
-          <div className="inline-flex items-center gap-2 rounded-full bg-white/10 border border-white/20 px-3 py-1 text-xs font-semibold text-emerald-100">
-            <ShieldCheck className="w-4 h-4 text-emerald-300" />
-            Cross River • Lagos • Nationwide Nigeria PWA
+    <div className="min-h-screen bg-[#f8fafc]">
+      {/* Calm Search Header (Option A) */}
+      <section className="bg-white border-b border-slate-200">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 py-7 space-y-4">
+          <div className="max-w-2xl space-y-1">
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
+              Verified homes and land, direct from owners.
+            </h1>
+            <p className="text-sm text-slate-500">
+              Zero agent fees across Cross River, Lagos &amp; Nigeria.
+            </p>
           </div>
-          <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight leading-tight">
-            Zero Agent Fees. Zero Fake Inspection Traps.{" "}
-            <span className="text-amber-300">AI-Verified Direct Shelter.</span>
-          </h1>
-          <p className="text-sm sm:text-base text-emerald-100/90 leading-relaxed">
-            Connect directly with verified landlords and landowners for cheap rent, distress sales,
-            scrap <strong>Rent-to-Fix</strong> homes, and surveyed land. Our Gemini AI audits documents,
-            wall dispute signs, and local LGA prices before you ever inspect.
-          </p>
 
-          {/* Smart Search Bar */}
+          {/* Unified Airbnb-style Search Bar */}
           <form
             onSubmit={(e) => {
               e.preventDefault();
               handleSmartSearch();
             }}
-            className="flex flex-col sm:flex-row gap-2.5 pt-2"
+            className="flex flex-col sm:flex-row items-stretch sm:items-center rounded-2xl border border-slate-200 bg-white p-1.5 shadow-sm focus-within:border-[#0b4f3a] focus-within:ring-2 focus-within:ring-[#0b4f3a]/10 transition max-w-4xl"
           >
-            <div className="relative flex-1">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <div className="relative flex-1 flex items-center">
+              <Search className="w-4 h-4 text-slate-400 ml-3 shrink-0" />
               <input
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Ask in English or Pidgin: e.g. 'cheap self-con near UNICAL under 250k'..."
-                className="w-full rounded-xl bg-white text-slate-900 pl-10 pr-4 py-3 text-sm font-medium shadow focus:outline-none focus:ring-2 focus:ring-amber-400"
+                placeholder="Search in English or Pidgin (e.g. 'self-con near UNICAL under 250k')..."
+                className="w-full bg-transparent px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
               />
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuery("");
+                    loadData();
+                  }}
+                  className="p-1.5 text-slate-400 hover:text-slate-600 cursor-pointer"
+                  aria-label="Clear search"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
             </div>
+
+            <div className="hidden sm:block h-6 w-px bg-slate-200 mx-1" />
+
+            <select
+              value={stateFilter}
+              onChange={(e) => setStateFilter(e.target.value)}
+              aria-label="Select State"
+              className="bg-transparent px-3 py-2.5 text-sm font-medium text-slate-700 focus:outline-none cursor-pointer border-t sm:border-t-0 border-slate-100"
+            >
+              <option value="All">All States</option>
+              <option value="Cross River">Cross River</option>
+              <option value="Lagos">Lagos</option>
+            </select>
+
             <button
               type="submit"
-              className="rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-5 py-3 text-sm shadow transition cursor-pointer inline-flex items-center justify-center gap-1.5"
+              className="rounded-xl bg-[#0b4f3a] hover:bg-[#083d2d] text-white font-semibold px-5 py-2.5 text-sm transition cursor-pointer shrink-0"
             >
-              <Sparkles className="w-4 h-4" />
-              AI Match
+              Search
             </button>
           </form>
 
-          {/* Quick Prompt Chips */}
-          <div className="flex flex-wrap gap-1.5 pt-1">
-            {QUICK_PROMPTS.map((chip) => (
-              <button
-                key={chip}
-                type="button"
-                onClick={() => {
-                  setQuery(chip);
-                  handleSmartSearch(chip);
-                }}
-                className="text-[11px] font-medium bg-white/10 hover:bg-white/20 text-emerald-50 border border-white/15 rounded-full px-3 py-1 transition cursor-pointer"
-              >
-                {chip}
-              </button>
-            ))}
+          {/* Compact Quick Filters + Collapsible Verification Explainer */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs text-slate-400">Popular:</span>
+              {QUICK_SEARCHES.map((chip) => (
+                <button
+                  key={chip}
+                  type="button"
+                  onClick={() => {
+                    setQuery(chip);
+                    handleSmartSearch(chip);
+                  }}
+                  className="text-xs font-medium text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200/70 rounded-full px-3 py-1 transition cursor-pointer"
+                >
+                  {chip}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setHowItWorksOpen((v) => !v)}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
+            >
+              <ShieldCheck className="w-3.5 h-3.5 text-[#0b4f3a]" />
+              <span>How verification works</span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                  howItWorksOpen ? "rotate-180" : ""
+                }`}
+              />
+            </button>
+          </div>
+
+          {/* Smooth Collapsible Details */}
+          <div className="accordion-panel" data-open={howItWorksOpen}>
+            <div className="accordion-inner">
+              <div className="mt-2 grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-600">
+                <div>
+                  <div className="font-semibold text-slate-900 mb-0.5">1. Owner &amp; Doc Match</div>
+                  AI cross-checks landlord NIN against Deed, Survey Plan, or utility bills before publishing.
+                </div>
+                <div>
+                  <div className="font-semibold text-slate-900 mb-0.5">2. Scam &amp; Price Shield</div>
+                  Flags recycled screenshots, wall dispute markings, and suspicious bait prices automatically.
+                </div>
+                <div>
+                  <div className="font-semibold text-slate-900 mb-0.5">3. Zero Inspection Fees</div>
+                  Inspect physically for free and generate a direct English/Pidgin memorandum before paying.
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </section>
 
-      {/* Live Impact Metrics */}
-      {benchmarks && (
-        <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <div className="rounded-2xl bg-white border border-slate-200 p-4 flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
-              <Wallet className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="text-xs text-slate-500 font-medium">Agent Fees Eliminated</div>
-              <div className="text-lg font-extrabold text-slate-900">
-                {formatNaira(benchmarks.impact.total_agent_fees_saved_ngn)}
-              </div>
-            </div>
-          </div>
-
-          <div className="rounded-2xl bg-white border border-slate-200 p-4 flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center shrink-0">
-              <Building2 className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="text-xs text-slate-500 font-medium">Verified / Pre-Screened</div>
-              <div className="text-lg font-extrabold text-slate-900">
-                {benchmarks.impact.verified_or_prescreened_count} Direct Deals
-              </div>
-            </div>
-          </div>
-
-          <div className="rounded-2xl bg-white border border-slate-200 p-4 flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-red-50 text-red-600 flex items-center justify-center shrink-0">
-              <AlertOctagon className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="text-xs text-slate-500 font-medium">Scam Traps Blocked</div>
-              <div className="text-lg font-extrabold text-slate-900">
-                {benchmarks.impact.scams_quarantined_count} Quarantined
-              </div>
-            </div>
-          </div>
-
-          <div className="rounded-2xl bg-white border border-slate-200 p-4 flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center shrink-0">
-              <MapIcon className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="text-xs text-slate-500 font-medium">Active Benchmark Hubs</div>
-              <div className="text-lg font-extrabold text-slate-900">
-                {benchmarks.impact.states_covered.length} States (CRS + Lagos+)
-              </div>
-            </div>
-          </div>
-        </section>
-      )}
-
-      {/* Filter Bar */}
-      <section className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider mr-1">State:</span>
-          {["All", "Cross River", "Lagos"].map((st) => (
-            <button
-              key={st}
-              type="button"
-              onClick={() => setStateFilter(st)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                stateFilter === st
-                  ? "bg-emerald-800 text-white"
-                  : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-              }`}
-            >
-              {st}
-            </button>
-          ))}
-
-          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-2 mr-1">
-            Deal:
-          </span>
+      {/* Main Content */}
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 py-6 space-y-5">
+        {/* Mobile Category Tabs */}
+        <div className="flex lg:hidden items-center gap-1.5 overflow-x-auto pb-1">
           {[
-            { value: "all", label: "All Types" },
-            { value: "rent", label: "Zero-Agent Rent" },
-            { value: "rent_to_fix", label: "Scrap / Rent-to-Fix" },
-            { value: "buy_land", label: "Cheap Direct Land" },
-            { value: "buy_house", label: "Direct House Sale" },
+            { value: "all", label: "All" },
+            { value: "rent", label: "Rent" },
+            { value: "buy_land", label: "Buy Land" },
+            { value: "rent_to_fix", label: "Rent-to-Fix" },
+            { value: "buy_house", label: "Buy House" },
           ].map((opt) => (
             <button
               key={opt.value}
               type="button"
               onClick={() => setDealFilter(opt.value as "all" | DealType)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+              className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
                 dealFilter === opt.value
-                  ? "bg-amber-500 text-slate-950"
-                  : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                  ? "bg-slate-900 text-white"
+                  : "bg-white border border-slate-200 text-slate-600"
               }`}
             >
               {opt.label}
@@ -251,92 +248,136 @@ export default function HomePage() {
           ))}
         </div>
 
-        <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer select-none">
-          <input
-            type="checkbox"
-            checked={showQuarantined}
-            onChange={(e) => setShowQuarantined(e.target.checked)}
-            className="rounded border-slate-300 text-red-600 focus:ring-red-500"
-          />
-          <span>Show AI-Blocked Scam Demos</span>
-        </label>
-      </section>
+        {/* Single Slim Utility Row */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="text-sm text-slate-600">
+            <span className="font-semibold text-slate-900">{listings.length}</span>{" "}
+            {dealFilter === "all" ? "verified properties" : "matching properties"}
+            {aiIntent && (
+              <span className="ml-2 text-xs text-slate-500">— {aiIntent}</span>
+            )}
+          </div>
 
-      {aiIntent && (
-        <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-2.5 text-xs font-medium text-emerald-900 flex items-center justify-between gap-2">
-          <span className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-emerald-700" />
-            <strong>AI Search Interpretation:</strong> {aiIntent}
-          </span>
-          <button
-            type="button"
-            onClick={() => {
-              setQuery("");
-              loadData();
-            }}
-            className="font-bold text-emerald-800 hover:underline cursor-pointer"
-          >
-            Reset
-          </button>
-        </div>
-      )}
+          <div className="flex items-center gap-3">
+            {/* Segmented English / Pidgin Switch */}
+            <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs font-medium">
+              <button
+                type="button"
+                onClick={() => setLanguage("en")}
+                className={`px-2.5 py-1 rounded-md transition cursor-pointer ${
+                  language === "en" ? "bg-slate-900 text-white" : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                English
+              </button>
+              <button
+                type="button"
+                onClick={() => setLanguage("pidgin")}
+                className={`px-2.5 py-1 rounded-md transition cursor-pointer ${
+                  language === "pidgin"
+                    ? "bg-slate-900 text-white"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Pidgin
+              </button>
+            </div>
 
-      {offlineCacheNotice && (
-        <div className="rounded-xl bg-amber-50 border border-amber-200 px-4 py-2.5 text-xs font-medium text-amber-900">
-          Showing offline cached listings from your ZeroAgent PWA storage.
-        </div>
-      )}
-
-      {/* Listings Grid */}
-      {loading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {[1, 2, 3].map((n) => (
-            <div key={n} className="h-80 rounded-2xl bg-slate-200 animate-pulse" />
-          ))}
-        </div>
-      ) : error ? (
-        <div className="rounded-2xl border border-red-200 bg-red-50 p-6 text-center space-y-2">
-          <p className="text-sm font-semibold text-red-800">{error}</p>
-          <p className="text-xs text-red-700">
-            Make sure the FastAPI backend is running on port 8000.
-          </p>
-        </div>
-      ) : listings.length === 0 ? (
-        <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center space-y-3">
-          <Hammer className="w-8 h-8 text-slate-400 mx-auto" />
-          <p className="text-sm font-semibold text-slate-700">
-            No matching verified properties found for those filters.
-          </p>
-          <div className="flex justify-center gap-3">
-            <button
-              type="button"
-              onClick={() => {
-                setQuery("");
-                setStateFilter("All");
-                setDealFilter("all");
-              }}
-              className="rounded-lg bg-slate-100 px-4 py-2 text-xs font-semibold text-slate-700 cursor-pointer"
-            >
-              Clear Filters
-            </button>
-            <Link
-              href="/list-property"
-              className="rounded-lg bg-emerald-800 px-4 py-2 text-xs font-semibold text-white"
-            >
-              Upload Direct Property
-            </Link>
+            <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={showQuarantined}
+                onChange={(e) => setShowQuarantined(e.target.checked)}
+                className="rounded border-slate-300 text-red-700 focus:ring-red-600"
+              />
+              <span>Blocked scams</span>
+            </label>
           </div>
         </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {listings.map((item) => (
-            <ListingCard key={item.id} listing={item} onSelect={setSelectedListing} />
-          ))}
-        </div>
-      )}
+
+        {offlineCacheNotice && (
+          <div className="rounded-xl bg-white border border-slate-200 px-4 py-2.5 text-xs text-slate-600">
+            Viewing cached listings from offline PWA storage.
+          </div>
+        )}
+
+        {/* Listings Grid */}
+        {loading ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            {[1, 2, 3].map((n) => (
+              <div
+                key={n}
+                className="rounded-2xl border border-slate-200 bg-white overflow-hidden animate-pulse"
+              >
+                <div className="h-48 bg-slate-200" />
+                <div className="p-4 space-y-2.5">
+                  <div className="h-5 w-1/2 bg-slate-200 rounded" />
+                  <div className="h-4 w-3/4 bg-slate-200 rounded" />
+                  <div className="h-3 w-2/3 bg-slate-100 rounded" />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : error ? (
+          <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center space-y-3">
+            <p className="text-sm font-semibold text-slate-900">{error}</p>
+            <button
+              type="button"
+              onClick={loadData}
+              className="rounded-lg bg-[#0b4f3a] px-4 py-2 text-xs font-semibold text-white cursor-pointer"
+            >
+              Retry Connection
+            </button>
+          </div>
+        ) : listings.length === 0 ? (
+          <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center space-y-3">
+            <SlidersHorizontal className="w-7 h-7 text-slate-400 mx-auto" />
+            <p className="text-sm font-medium text-slate-700">
+              No verified listings match those filters right now.
+            </p>
+            <div className="flex justify-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery("");
+                  setStateFilter("All");
+                  setDealFilter("all");
+                  window.history.pushState({}, "", "/");
+                  window.dispatchEvent(new CustomEvent("zeroagent:deal-change", { detail: "all" }));
+                }}
+                className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 cursor-pointer"
+              >
+                Reset Filters
+              </button>
+              <Link
+                href="/list-property"
+                className="rounded-lg bg-[#0b4f3a] px-4 py-2 text-xs font-semibold text-white"
+              >
+                List a Property
+              </Link>
+            </div>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            {listings.map((item, idx) => (
+              <ListingCard
+                key={item.id}
+                listing={item}
+                language={language}
+                index={idx}
+                onSelect={setSelectedListing}
+              />
+            ))}
+          </div>
+        )}
+      </div>
 
       {selectedListing && (
-        <ListingDetailModal listing={selectedListing} onClose={() => setSelectedListing(null)} />
+        <ListingDetailModal
+          listing={selectedListing}
+          language={language}
+          onClose={() => setSelectedListing(null)}
+        />
       )}
     </div>
   );

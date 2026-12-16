@@ -1,110 +1,195 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { BarChart3, Home, PlusCircle, ShieldCheck, Sparkles } from "lucide-react";
+import { BarChart3, Download, Home, Plus, ShieldCheck } from "lucide-react";
 import { fetchHealth } from "@/lib/api";
-import type { HealthPayload } from "@/lib/types";
+import type { DealType, HealthPayload } from "@/lib/types";
+
+const CATEGORY_LINKS: Array<{ label: string; deal: "all" | DealType }> = [
+  { label: "All", deal: "all" },
+  { label: "Rent", deal: "rent" },
+  { label: "Buy Land", deal: "buy_land" },
+  { label: "Rent-to-Fix", deal: "rent_to_fix" },
+  { label: "Buy House", deal: "buy_house" },
+];
 
 export function Navbar() {
   const pathname = usePathname();
+  const router = useRouter();
   const [health, setHealth] = useState<HealthPayload | null>(null);
+  const [activeDeal, setActiveDeal] = useState<"all" | DealType>("all");
+  const [canInstall, setCanInstall] = useState(false);
 
   useEffect(() => {
     fetchHealth().then(setHealth);
+
+    const syncFromUrl = () => {
+      const params = new URLSearchParams(window.location.search);
+      const d = params.get("deal") as DealType | null;
+      setActiveDeal(d || "all");
+    };
+    syncFromUrl();
+
+    const onDealSync = (e: Event) => {
+      const detail = (e as CustomEvent<"all" | DealType>).detail;
+      if (detail) setActiveDeal(detail);
+    };
+
+    const onInstallState = (e: Event) => {
+      setCanInstall(Boolean((e as CustomEvent<boolean>).detail));
+    };
+
+    window.addEventListener("popstate", syncFromUrl);
+    window.addEventListener("zeroagent:deal-change", onDealSync);
+    window.addEventListener("zeroagent:install-state", onInstallState);
+    return () => {
+      window.removeEventListener("popstate", syncFromUrl);
+      window.removeEventListener("zeroagent:deal-change", onDealSync);
+      window.removeEventListener("zeroagent:install-state", onInstallState);
+    };
   }, []);
 
-  const navLinks = [
-    { href: "/", label: "Explore Deals", icon: Home },
-    { href: "/list-property", label: "Landlord Upload", icon: PlusCircle },
-    { href: "/impact", label: "CRS & Lagos Data", icon: BarChart3 },
-  ];
+  const handleDealNav = (deal: "all" | DealType) => {
+    setActiveDeal(deal);
+    const targetUrl = deal === "all" ? "/" : `/?deal=${deal}`;
+    if (pathname === "/") {
+      window.history.pushState({}, "", targetUrl);
+      window.dispatchEvent(new CustomEvent("zeroagent:deal-change", { detail: deal }));
+    } else {
+      router.push(targetUrl);
+    }
+  };
 
   return (
     <>
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-          <Link href="/" className="flex items-center gap-2.5 group">
-            <div className="w-9 h-9 rounded-xl bg-emerald-800 text-white flex items-center justify-center shadow-sm group-hover:bg-emerald-700 transition">
-              <ShieldCheck className="w-5 h-5" />
+          {/* Brand */}
+          <Link
+            href="/"
+            onClick={() => handleDealNav("all")}
+            className="flex items-center gap-2.5 shrink-0 group"
+          >
+            <div className="w-8 h-8 rounded-lg bg-[#0b4f3a] text-white flex items-center justify-center transition group-hover:bg-[#083d2d]">
+              <ShieldCheck className="w-4 h-4" />
             </div>
-            <div>
-              <div className="text-base font-bold tracking-tight text-slate-900 leading-none">
-                ZeroAgent <span className="text-emerald-700">NG</span>
-              </div>
-              <div className="text-[11px] text-slate-500 font-medium mt-0.5">
-                AI-Verified Direct Housing &amp; Land
-              </div>
-            </div>
+            <span className="text-[17px] font-bold tracking-tight text-slate-900">
+              ZeroAgent <span className="text-[#0b4f3a]">NG</span>
+            </span>
           </Link>
 
-          <nav className="hidden md:flex items-center gap-1.5">
-            {navLinks.map((item) => {
-              const Icon = item.icon;
-              const active = pathname === item.href;
+          {/* Professional Real-Estate Taxonomy Navigation */}
+          <nav className="hidden lg:flex items-center gap-1" aria-label="Primary">
+            {CATEGORY_LINKS.map((item) => {
+              const isCurrent = pathname === "/" && activeDeal === item.deal;
               return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-semibold transition ${
-                    active
-                      ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
-                      : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                <button
+                  key={item.deal}
+                  type="button"
+                  onClick={() => handleDealNav(item.deal)}
+                  className={`px-3 py-1.5 rounded-lg text-sm font-medium transition cursor-pointer ${
+                    isCurrent
+                      ? "bg-slate-100 text-slate-900 font-semibold"
+                      : "text-slate-600 hover:text-slate-900 hover:bg-slate-50"
                   }`}
                 >
-                  <Icon className="w-4 h-4" />
                   {item.label}
-                </Link>
+                </button>
               );
             })}
+            <span className="h-4 w-px bg-slate-200 mx-1.5" />
+            <Link
+              href="/impact"
+              className={`px-3 py-1.5 rounded-lg text-sm font-medium transition ${
+                pathname === "/impact"
+                  ? "bg-slate-100 text-slate-900 font-semibold"
+                  : "text-slate-600 hover:text-slate-900 hover:bg-slate-50"
+              }`}
+            >
+              Market Index
+            </Link>
           </nav>
 
-          <div className="flex items-center gap-2">
+          {/* Right Utilities */}
+          <div className="flex items-center gap-2.5">
             <span
-              className={`hidden sm:inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium border ${
+              className="hidden sm:inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 px-2"
+              title={
                 health?.gemini_configured
-                  ? "bg-emerald-50 text-emerald-800 border-emerald-200"
-                  : "bg-slate-100 text-slate-700 border-slate-200"
-              }`}
-              title="Backend AI status"
+                  ? "Gemini Multimodal Verification Live"
+                  : "Audit Engine Ready"
+              }
             >
-              <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
-              {health
-                ? health.gemini_configured
-                  ? "Gemini Vision Active"
-                  : "Smart Audit Mode"
-                : "PWA Offline Ready"}
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  health?.gemini_configured
+                    ? "bg-emerald-500"
+                    : health
+                    ? "bg-amber-500"
+                    : "bg-slate-300"
+                }`}
+              />
+              {health?.gemini_configured ? "Gemini Live" : health ? "Audit Ready" : "Offline"}
             </span>
+
+            {canInstall && (
+              <button
+                type="button"
+                onClick={() => window.__zeroagentPromptInstall?.()}
+                className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-slate-200 hover:border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Install App
+              </button>
+            )}
+
             <Link
               href="/list-property"
-              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-800 hover:bg-emerald-900 text-white px-3.5 py-2 text-xs sm:text-sm font-semibold shadow-sm transition"
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs sm:text-sm font-semibold transition ${
+                pathname === "/list-property"
+                  ? "bg-slate-900 text-white"
+                  : "bg-[#0b4f3a] hover:bg-[#083d2d] text-white"
+              }`}
             >
-              <PlusCircle className="w-4 h-4" />
-              <span>List Direct</span>
+              <Plus className="w-4 h-4" />
+              <span>List Property</span>
             </Link>
           </div>
         </div>
       </header>
 
-      {/* Mobile Bottom App Bar (PWA Native Feel) */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur flex justify-around py-2 px-2">
-        {navLinks.map((item) => {
-          const Icon = item.icon;
-          const active = pathname === item.href;
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
-              className={`flex flex-col items-center gap-0.5 px-3 py-1 rounded-lg text-[11px] font-semibold ${
-                active ? "text-emerald-800" : "text-slate-500"
-              }`}
-            >
-              <Icon className={`w-5 h-5 ${active ? "text-emerald-700" : "text-slate-400"}`} />
-              {item.label}
-            </Link>
-          );
-        })}
+      {/* Mobile Bottom App Bar */}
+      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur flex justify-around py-2 px-2">
+        <Link
+          href="/"
+          onClick={() => handleDealNav("all")}
+          className={`flex flex-col items-center gap-0.5 px-3 py-1 text-[11px] font-semibold ${
+            pathname === "/" ? "text-[#0b4f3a]" : "text-slate-500"
+          }`}
+        >
+          <Home className="w-5 h-5" />
+          Browse
+        </Link>
+        <Link
+          href="/list-property"
+          className={`flex flex-col items-center gap-0.5 px-3 py-1 text-[11px] font-semibold ${
+            pathname === "/list-property" ? "text-[#0b4f3a]" : "text-slate-500"
+          }`}
+        >
+          <Plus className="w-5 h-5" />
+          List Direct
+        </Link>
+        <Link
+          href="/impact"
+          className={`flex flex-col items-center gap-0.5 px-3 py-1 text-[11px] font-semibold ${
+            pathname === "/impact" ? "text-[#0b4f3a]" : "text-slate-500"
+          }`}
+        >
+          <BarChart3 className="w-5 h-5" />
+          Market Index
+        </Link>
       </nav>
     </>
   );
