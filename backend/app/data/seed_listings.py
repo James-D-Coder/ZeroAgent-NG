@@ -115,7 +115,7 @@ def get_seed_listings() -> list[Listing]:
             landlord_phone="+234 803 412 8890",
             is_distress_or_scrap=True,
             amenities=["Borehole Water", "Prepaid Meter", "Fenced Compound", "Rent-to-Fix Approved"],
-            image_urls=["/uploads/samples/calabar-scrap.svg"],
+            image_urls=["/images/listings/calabar-fixer.jpg"],
             created_at="2026-12-15T10:00:00+01:00",
             verification=VerificationReport(
                 trust_score=86,
@@ -187,7 +187,7 @@ def get_seed_listings() -> list[Listing]:
             landlord_phone="+234 805 901 3312",
             is_distress_or_scrap=True,
             amenities=["Beacon Pillars Installed", "Motorable Laterite Road", "Survey Plan Ready", "Dry Upland"],
-            image_urls=["/uploads/samples/akpabuyo-land.svg"],
+            image_urls=["/images/listings/akpabuyo-land.jpg"],
             created_at="2026-12-15T11:20:00+01:00",
             verification=VerificationReport(
                 trust_score=93,
@@ -257,7 +257,7 @@ def get_seed_listings() -> list[Listing]:
             landlord_phone="+234 802 771 4401",
             is_distress_or_scrap=False,
             amenities=["Prepaid Meter", "Water Borehole", "Tiled Floors", "Parking Space"],
-            image_urls=["/uploads/samples/ikorodu-flat.svg"],
+            image_urls=["/images/listings/ikorodu-flat.jpg"],
             created_at="2026-12-15T12:15:00+01:00",
             verification=VerificationReport(
                 trust_score=89,
@@ -322,7 +322,7 @@ def get_seed_listings() -> list[Listing]:
             landlord_phone="+234 809 331 7104",
             is_distress_or_scrap=True,
             amenities=["Registered Survey", "Excision File", "Dry Upland", "Zero Omo-Onile Fee"],
-            image_urls=["/uploads/samples/epe-land.svg"],
+            image_urls=["/images/listings/epe-land.jpg"],
             created_at="2026-12-15T13:10:00+01:00",
             verification=VerificationReport(
                 trust_score=91,
@@ -390,7 +390,7 @@ def get_seed_listings() -> list[Listing]:
             landlord_phone="+234 806 218 5520",
             is_distress_or_scrap=False,
             amenities=["24/7 Water", "Co-Living Allowed", "Security Gate", "Tiled Rooms"],
-            image_urls=["/uploads/samples/marian-shared.svg"],
+            image_urls=["/images/listings/marian-flat.jpg"],
             created_at="2026-12-15T14:00:00+01:00",
             verification=VerificationReport(
                 trust_score=88,

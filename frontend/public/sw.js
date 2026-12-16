@@ -1,5 +1,5 @@
-const SHELL_CACHE = "zeroagent-shell-v2";
-const API_CACHE = "zeroagent-api-v2";
+const SHELL_CACHE = "zeroagent-shell-v3";
+const API_CACHE = "zeroagent-api-v3";
 
 const SHELL_ASSETS = [
   "/",

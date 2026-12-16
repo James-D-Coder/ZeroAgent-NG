@@ -13,9 +13,25 @@ export const API_BASE =
 
 const LISTINGS_CACHE_KEY = "zeroagent_cached_listings_v1";
 
+const SAMPLE_PHOTO_MAP: Record<string, string> = {
+  "/uploads/samples/calabar-scrap.svg": "/images/listings/calabar-fixer.jpg",
+  "/uploads/samples/akpabuyo-land.svg": "/images/listings/akpabuyo-land.jpg",
+  "/uploads/samples/ikorodu-flat.svg": "/images/listings/ikorodu-flat.jpg",
+  "/uploads/samples/epe-land.svg": "/images/listings/epe-land.jpg",
+  "/uploads/samples/marian-shared.svg": "/images/listings/marian-flat.jpg",
+};
+
 export function assetUrl(path: string): string {
   if (!path) return "";
-  if (path.startsWith("http://") || path.startsWith("https://") || path.startsWith("data:")) {
+  if (SAMPLE_PHOTO_MAP[path]) {
+    return SAMPLE_PHOTO_MAP[path];
+  }
+  if (
+    path.startsWith("http://") ||
+    path.startsWith("https://") ||
+    path.startsWith("data:") ||
+    path.startsWith("/images/")
+  ) {
     return path;
   }
   return `${API_BASE}${path.startsWith("/") ? "" : "/"}${path}`;
@@ -42,6 +58,9 @@ export async function fetchHealth(): Promise<HealthPayload | null> {
   try {
     const res = await fetch(`${API_BASE}/api/health`, { cache: "no-store" });
     if (!res.ok) return null;
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("zeroagent:network-ok"));
+    }
     return res.json();
   } catch {
     return null;
@@ -75,6 +94,9 @@ export async function fetchListings(params?: {
       cache: "no-store",
     });
     if (!res.ok) throw new Error("API error");
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("zeroagent:network-ok"));
+    }
     const data: Listing[] = await res.json();
     if (typeof window !== "undefined" && !params?.state && !params?.deal_type) {
       localStorage.setItem(LISTINGS_CACHE_KEY, JSON.stringify(data));

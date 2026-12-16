@@ -50,12 +50,14 @@ export function PwaRegister() {
     window.addEventListener("appinstalled", onAppInstalled);
     window.addEventListener("online", handleOnline);
     window.addEventListener("offline", handleOffline);
+    window.addEventListener("zeroagent:network-ok", handleOnline);
 
     return () => {
       window.removeEventListener("beforeinstallprompt", onBeforeInstall);
       window.removeEventListener("appinstalled", onAppInstalled);
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
+      window.removeEventListener("zeroagent:network-ok", handleOnline);
     };
   }, []);
 

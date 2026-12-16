@@ -2,11 +2,20 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ChevronDown, Search, ShieldCheck, SlidersHorizontal, X } from "lucide-react";
+import {
+  CheckCircle2,
+  ChevronDown,
+  Heart,
+  Search,
+  ShieldCheck,
+  SlidersHorizontal,
+  Sparkles,
+  X,
+} from "lucide-react";
 import { ListingCard } from "@/components/ListingCard";
 import { ListingDetailModal } from "@/components/ListingDetailModal";
-import { fetchListings, smartSearchListings } from "@/lib/api";
-import type { DealType, Listing } from "@/lib/types";
+import { fetchBenchmarks, fetchListings, formatNaira, smartSearchListings } from "@/lib/api";
+import type { BenchmarksPayload, DealType, Listing } from "@/lib/types";
 
 const QUICK_SEARCHES = [
   "UNICAL self-con under 250k",
@@ -14,22 +23,28 @@ const QUICK_SEARCHES = [
   "Calabar Rent-to-Fix",
 ];
 
+const SAVED_KEY = "zeroagent_saved_ids_v1";
+
 export default function HomePage() {
   const [listings, setListings] = useState<Listing[]>([]);
+  const [benchmarks, setBenchmarks] = useState<BenchmarksPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [offlineCacheNotice, setOfflineCacheNotice] = useState(false);
 
   const [query, setQuery] = useState("");
   const [stateFilter, setStateFilter] = useState("All");
-  const [dealFilter, setDealFilter] = useState<"all" | DealType>(() => {
-    if (typeof window !== "undefined") {
-      const d = new URLSearchParams(window.location.search).get("deal") as DealType | null;
-      if (d) return d;
-    }
-    return "all";
-  });
+  const [dealFilter, setDealFilter] = useState<"all" | DealType>("all");
   const [showQuarantined, setShowQuarantined] = useState(false);
+  const [savedOnly, setSavedOnly] = useState(false);
+  const [savedIds, setSavedIds] = useState<string[]>(() => {
+    if (typeof window === "undefined") return [];
+    try {
+      return JSON.parse(localStorage.getItem(SAVED_KEY) || "[]") as string[];
+    } catch {
+      return [];
+    }
+  });
   const [language, setLanguage] = useState<"en" | "pidgin">("en");
   const [howItWorksOpen, setHowItWorksOpen] = useState(false);
 
@@ -37,40 +52,50 @@ export default function HomePage() {
   const [selectedListing, setSelectedListing] = useState<Listing | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
 
-  // Listen to Navbar deal navigation & browser history
   useEffect(() => {
     const syncDealFromUrl = () => {
       const params = new URLSearchParams(window.location.search);
       const d = params.get("deal") as DealType | null;
       setDealFilter(d || "all");
     };
-
     const onDealChange = (e: Event) => {
       const detail = (e as CustomEvent<"all" | DealType>).detail;
       if (detail) setDealFilter(detail);
     };
+    const syncSaved = () => {
+      try {
+        setSavedIds(JSON.parse(localStorage.getItem(SAVED_KEY) || "[]") as string[]);
+      } catch {
+        setSavedIds([]);
+      }
+    };
 
     window.addEventListener("popstate", syncDealFromUrl);
     window.addEventListener("zeroagent:deal-change", onDealChange);
+    window.addEventListener("zeroagent:saved-change", syncSaved);
     return () => {
       window.removeEventListener("popstate", syncDealFromUrl);
       window.removeEventListener("zeroagent:deal-change", onDealChange);
+      window.removeEventListener("zeroagent:saved-change", syncSaved);
     };
   }, []);
 
-  // Async fetch inside effect (all setState calls happen inside awaited continuations)
   useEffect(() => {
     let active = true;
-    fetchListings({
-      include_quarantined: showQuarantined,
-      include_unavailable: false,
-      state: stateFilter,
-      deal_type: dealFilter,
-    })
-      .then(({ listings: items, fromOfflineCache }) => {
+    Promise.all([
+      fetchListings({
+        include_quarantined: showQuarantined,
+        include_unavailable: false,
+        state: stateFilter,
+        deal_type: dealFilter,
+      }),
+      fetchBenchmarks().catch(() => null),
+    ])
+      .then(([{ listings: items, fromOfflineCache }, bm]) => {
         if (!active) return;
         setListings(items);
         setOfflineCacheNotice(fromOfflineCache);
+        if (bm) setBenchmarks(bm);
         setAiIntent("");
         setError("");
       })
@@ -112,81 +137,95 @@ export default function HomePage() {
     }
   };
 
+  const displayedListings = savedOnly
+    ? listings.filter((item) => savedIds.includes(item.id))
+    : listings;
+
   return (
     <div className="min-h-screen bg-[#f8fafc]">
-      {/* Calm Buyer & Tenant Search Header */}
-      <section className="bg-white border-b border-slate-200">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 py-7 space-y-4">
-          <div className="max-w-2xl space-y-1">
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
-              Verified homes and land, direct from owners.
-            </h1>
-            <p className="text-sm text-slate-500">
-              Browse available properties with zero agent fees across Cross River, Lagos &amp; Nigeria.
-            </p>
-          </div>
+      {/* Rich Compact Editorial Hero */}
+      <section className="relative overflow-hidden bg-gradient-to-br from-[#042b20] via-[#0b4f3a] to-[#0e3f30] text-white pb-14 pt-8 sm:pt-10">
+        {/* Subtle ambient glow */}
+        <div className="pointer-events-none absolute -top-24 -right-24 w-96 h-96 rounded-full bg-amber-400/10 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-24 -left-24 w-80 h-80 rounded-full bg-emerald-400/10 blur-3xl" />
 
-          {/* Unified Search Bar */}
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              handleSmartSearch();
-            }}
-            className="flex flex-col sm:flex-row items-stretch sm:items-center rounded-2xl border border-slate-200 bg-white p-1.5 shadow-sm focus-within:border-[#0b4f3a] focus-within:ring-2 focus-within:ring-[#0b4f3a]/10 transition max-w-4xl"
-          >
-            <div className="relative flex-1 flex items-center">
-              <Search className="w-4 h-4 text-slate-400 ml-3 shrink-0" />
-              <input
-                type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search in English or Pidgin (e.g. 'self-con near UNICAL under 250k')..."
-                className="w-full bg-transparent px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
-              />
-              {query && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setQuery("");
-                    setLoading(true);
-                    setReloadNonce((n) => n + 1);
-                  }}
-                  className="p-1.5 text-slate-400 hover:text-slate-600 cursor-pointer"
-                  aria-label="Clear search"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              )}
+        <div className="relative mx-auto max-w-7xl px-4 sm:px-6 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+          <div className="lg:col-span-7 space-y-4">
+            <div className="inline-flex items-center gap-2 rounded-full bg-white/10 border border-white/15 px-3 py-1 text-xs font-semibold text-emerald-100">
+              <ShieldCheck className="w-3.5 h-3.5 text-amber-300" />
+              Direct Owner Network · Cross River, Lagos &amp; Nigeria
             </div>
 
-            <div className="hidden sm:block h-6 w-px bg-slate-200 mx-1" />
+            <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight leading-[1.15]">
+              Verified Homes &amp; Land.{" "}
+              <span className="text-amber-300">Zero Agent Fees.</span>
+            </h1>
 
-            <select
-              value={stateFilter}
-              onChange={(e) => {
-                setLoading(true);
-                setStateFilter(e.target.value);
+            <p className="text-sm sm:text-base text-emerald-100/85 max-w-xl">
+              Rent directly, unlock cheap Rent-to-Fix deals, or buy surveyed land without paying
+              15%–25% middleman markups.
+            </p>
+
+            {/* Elevated Search Pill */}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleSmartSearch();
               }}
-              aria-label="Select State"
-              className="bg-transparent px-3 py-2.5 text-sm font-medium text-slate-700 focus:outline-none cursor-pointer border-t sm:border-t-0 border-slate-100"
+              className="flex flex-col sm:flex-row items-stretch sm:items-center rounded-2xl bg-white p-1.5 shadow-xl max-w-2xl"
             >
-              <option value="All">All States</option>
-              <option value="Cross River">Cross River</option>
-              <option value="Lagos">Lagos</option>
-            </select>
+              <div className="relative flex-1 flex items-center">
+                <Search className="w-4 h-4 text-slate-400 ml-3 shrink-0" />
+                <input
+                  type="text"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Try 'UNICAL self-con under 250k' or Pidgin..."
+                  className="w-full bg-transparent px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
+                />
+                {query && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuery("");
+                      setLoading(true);
+                      setReloadNonce((n) => n + 1);
+                    }}
+                    className="p-1.5 text-slate-400 hover:text-slate-700 cursor-pointer"
+                    aria-label="Clear search"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
 
-            <button
-              type="submit"
-              className="rounded-xl bg-[#0b4f3a] hover:bg-[#083d2d] text-white font-semibold px-5 py-2.5 text-sm transition cursor-pointer shrink-0"
-            >
-              Search
-            </button>
-          </form>
+              <div className="hidden sm:block h-6 w-px bg-slate-200 mx-1" />
 
-          {/* Compact Quick Filters + Collapsible Verification Explainer */}
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs text-slate-400">Popular:</span>
+              <select
+                value={stateFilter}
+                onChange={(e) => {
+                  setLoading(true);
+                  setStateFilter(e.target.value);
+                }}
+                aria-label="Select State"
+                className="bg-transparent px-3 py-2.5 text-sm font-medium text-slate-700 focus:outline-none cursor-pointer border-t sm:border-t-0 border-slate-100"
+              >
+                <option value="All">All States</option>
+                <option value="Cross River">Cross River</option>
+                <option value="Lagos">Lagos</option>
+              </select>
+
+              <button
+                type="submit"
+                className="rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold px-5 py-2.5 text-sm transition cursor-pointer shrink-0 inline-flex items-center justify-center gap-1.5"
+              >
+                <Sparkles className="w-4 h-4" />
+                Find Deals
+              </button>
+            </form>
+
+            {/* Quick Search Chips */}
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
               {QUICK_SEARCHES.map((chip) => (
                 <button
                   key={chip}
@@ -195,51 +234,132 @@ export default function HomePage() {
                     setQuery(chip);
                     handleSmartSearch(chip);
                   }}
-                  className="text-xs font-medium text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200/70 rounded-full px-3 py-1 transition cursor-pointer"
+                  className="text-xs font-medium text-emerald-50 bg-white/10 hover:bg-white/20 border border-white/15 rounded-full px-3 py-1 transition cursor-pointer"
                 >
                   {chip}
                 </button>
               ))}
             </div>
-
-            <button
-              type="button"
-              onClick={() => setHowItWorksOpen((v) => !v)}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
-            >
-              <ShieldCheck className="w-3.5 h-3.5 text-[#0b4f3a]" />
-              <span>How verification works</span>
-              <ChevronDown
-                className={`w-3.5 h-3.5 transition-transform duration-200 ${
-                  howItWorksOpen ? "rotate-180" : ""
-                }`}
-              />
-            </button>
           </div>
 
-          {/* Smooth Collapsible Details */}
-          <div className="accordion-panel" data-open={howItWorksOpen}>
-            <div className="accordion-inner">
-              <div className="mt-2 grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-600">
-                <div>
-                  <div className="font-semibold text-slate-900 mb-0.5">1. Owner &amp; Doc Match</div>
-                  AI cross-checks landlord NIN against Deed, Survey Plan, or utility bills before publishing.
+          {/* Right Column: Frosted Glass Trust Showcase */}
+          <div className="lg:col-span-5 hidden lg:block">
+            <div className="rounded-2xl bg-white/10 backdrop-blur-md border border-white/15 p-5 shadow-2xl space-y-3.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold uppercase tracking-wider text-amber-300">
+                  ZeroAgent Trust Shield
+                </span>
+                <span className="text-[11px] font-medium text-emerald-100 bg-white/10 px-2.5 py-0.5 rounded-full">
+                  0% Inspection Fee
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5 text-xs">
+                <div className="rounded-xl bg-white/10 p-3">
+                  <div className="text-emerald-200/80">Typical Agent Markup</div>
+                  <div className="text-base font-bold line-through text-white/60 mt-0.5">
+                    15% – 25%
+                  </div>
                 </div>
-                <div>
-                  <div className="font-semibold text-slate-900 mb-0.5">2. Scam &amp; Price Shield</div>
-                  Flags recycled screenshots, wall dispute markings, and suspicious bait prices automatically.
-                </div>
-                <div>
-                  <div className="font-semibold text-slate-900 mb-0.5">3. Zero Inspection Fees</div>
-                  Inspect physically for free and generate a direct English/Pidgin memorandum before paying.
+                <div className="rounded-xl bg-emerald-400/15 border border-emerald-300/25 p-3">
+                  <div className="text-emerald-200">ZeroAgent Fee</div>
+                  <div className="text-base font-bold text-amber-300 mt-0.5">₦0 Forever</div>
                 </div>
               </div>
+
+              <ul className="space-y-2 text-xs text-emerald-50/90">
+                <li className="flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-300 shrink-0" />
+                  <span>Owner NIN cross-checked against Survey, Deed, or Utility bill</span>
+                </li>
+                <li className="flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-300 shrink-0" />
+                  <span>AI scans photos for watermarks &amp; wall dispute warnings</span>
+                </li>
+                <li className="flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-300 shrink-0" />
+                  <span>Instant English + Pidgin agreement draft before paying</span>
+                </li>
+              </ul>
+
+              <button
+                type="button"
+                onClick={() => setHowItWorksOpen((v) => !v)}
+                className="w-full pt-2 border-t border-white/10 flex items-center justify-between text-xs font-medium text-emerald-100 hover:text-white cursor-pointer"
+              >
+                <span>See 2-tier verification breakdown</span>
+                <ChevronDown
+                  className={`w-4 h-4 transition-transform duration-200 ${
+                    howItWorksOpen ? "rotate-180" : ""
+                  }`}
+                />
+              </button>
             </div>
           </div>
         </div>
       </section>
 
-      {/* Main Content */}
+      {/* Overlapping Elevated Impact Strip */}
+      <div className="relative z-10 mx-auto max-w-7xl px-4 sm:px-6 -mt-7">
+        <div className="rounded-2xl bg-white border border-slate-200/90 shadow-lg grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-slate-100">
+          <div className="p-4">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Agent Fees Saved
+            </div>
+            <div className="text-lg sm:text-xl font-extrabold text-[#0b4f3a] mt-0.5">
+              {benchmarks ? formatNaira(benchmarks.impact.total_agent_fees_saved_ngn) : "₦654,500"}
+            </div>
+          </div>
+          <div className="p-4">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Verified Direct Deals
+            </div>
+            <div className="text-lg sm:text-xl font-extrabold text-slate-900 mt-0.5">
+              {benchmarks ? benchmarks.impact.verified_or_prescreened_count : listings.length} Available
+            </div>
+          </div>
+          <div className="p-4">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Scam Traps Blocked
+            </div>
+            <div className="text-lg sm:text-xl font-extrabold text-red-700 mt-0.5">
+              {benchmarks ? benchmarks.impact.scams_quarantined_count : 1} Quarantined
+            </div>
+          </div>
+          <div className="p-4">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Coverage Hubs
+            </div>
+            <div className="text-lg sm:text-xl font-extrabold text-slate-900 mt-0.5">
+              {benchmarks ? benchmarks.impact.states_covered.length : 4} Nigerian States
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Collapsible Verification Details */}
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 pt-3">
+        <div className="accordion-panel" data-open={howItWorksOpen}>
+          <div className="accordion-inner">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-2xl border border-slate-200 bg-white p-4 text-xs text-slate-600 shadow-xs">
+              <div>
+                <div className="font-bold text-slate-900 mb-0.5">Tier 1 · AI Pre-Screened</div>
+                Gemini Vision &amp; OCR check seller ID vs. title docs, wall dispute signs, and area price anomalies.
+              </div>
+              <div>
+                <div className="font-bold text-slate-900 mb-0.5">Tier 2 · Registry Verified</div>
+                Survey Plan coordinates and C of O records confirmed free of government acquisition or disputes.
+              </div>
+              <div>
+                <div className="font-bold text-slate-900 mb-0.5">Buyer Protection</div>
+                Never pay inspection fees. Always inspect physically and draft a ZeroAgent Memorandum before paying.
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Main Listings Section */}
       <div className="mx-auto max-w-7xl px-4 sm:px-6 py-6 space-y-5">
         {/* Mobile Category Tabs */}
         <div className="flex lg:hidden items-center gap-1.5 overflow-x-auto pb-1">
@@ -257,9 +377,9 @@ export default function HomePage() {
                 setLoading(true);
                 setDealFilter(opt.value as "all" | DealType);
               }}
-              className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
+              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
                 dealFilter === opt.value
-                  ? "bg-slate-900 text-white"
+                  ? "bg-[#0b4f3a] text-white"
                   : "bg-white border border-slate-200 text-slate-600"
               }`}
             >
@@ -268,16 +388,33 @@ export default function HomePage() {
           ))}
         </div>
 
-        {/* Single Slim Utility Row */}
+        {/* Clean Utility Bar */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="text-sm text-slate-600">
-            <span className="font-semibold text-slate-900">{listings.length}</span>{" "}
-            {dealFilter === "all" ? "available properties" : "matching available properties"}
-            {aiIntent && <span className="ml-2 text-xs text-slate-500">— {aiIntent}</span>}
+            <span className="font-bold text-slate-900">{displayedListings.length}</span>{" "}
+            {savedOnly
+              ? "saved properties"
+              : dealFilter === "all"
+              ? "available properties"
+              : "matching available properties"}
+            {aiIntent && <span className="ml-2 text-xs text-[#0b4f3a] font-medium">— {aiIntent}</span>}
           </div>
 
-          <div className="flex items-center gap-3">
-            <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs font-medium">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setSavedOnly((v) => !v)}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
+                savedOnly
+                  ? "bg-red-50 border-red-200 text-red-700"
+                  : "bg-white border-slate-200 text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <Heart className={`w-3.5 h-3.5 ${savedOnly ? "fill-red-500 text-red-500" : ""}`} />
+              <span>Saved ({savedIds.length})</span>
+            </button>
+
+            <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs font-semibold">
               <button
                 type="button"
                 onClick={() => setLanguage("en")}
@@ -316,20 +453,20 @@ export default function HomePage() {
         </div>
 
         {offlineCacheNotice && (
-          <div className="rounded-xl bg-white border border-slate-200 px-4 py-2.5 text-xs text-slate-600">
-            Viewing cached listings from offline PWA storage.
+          <div className="rounded-xl bg-amber-50 border border-amber-200 px-4 py-2.5 text-xs text-amber-900">
+            Showing cached listings from offline PWA storage.
           </div>
         )}
 
         {/* Listings Grid */}
         {loading ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {[1, 2, 3].map((n) => (
               <div
                 key={n}
                 className="rounded-2xl border border-slate-200 bg-white overflow-hidden animate-pulse"
               >
-                <div className="h-48 bg-slate-200" />
+                <div className="h-52 bg-slate-200" />
                 <div className="p-4 space-y-2.5">
                   <div className="h-5 w-1/2 bg-slate-200 rounded" />
                   <div className="h-4 w-3/4 bg-slate-200 rounded" />
@@ -352,17 +489,20 @@ export default function HomePage() {
               Retry Connection
             </button>
           </div>
-        ) : listings.length === 0 ? (
+        ) : displayedListings.length === 0 ? (
           <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center space-y-3">
             <SlidersHorizontal className="w-7 h-7 text-slate-400 mx-auto" />
             <p className="text-sm font-medium text-slate-700">
-              No available listings match those filters right now.
+              {savedOnly
+                ? "You haven't bookmarked any properties yet. Tap the heart icon on any card to save it."
+                : "No available listings match those filters right now."}
             </p>
             <div className="flex justify-center gap-2.5">
               <button
                 type="button"
                 onClick={() => {
                   setQuery("");
+                  setSavedOnly(false);
                   setStateFilter("All");
                   setDealFilter("all");
                   window.history.pushState({}, "", "/");
@@ -370,7 +510,7 @@ export default function HomePage() {
                 }}
                 className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 cursor-pointer"
               >
-                Reset Filters
+                Show All Properties
               </button>
               <Link
                 href="/landlord"
@@ -381,8 +521,8 @@ export default function HomePage() {
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-            {listings.map((item, idx) => (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {displayedListings.map((item, idx) => (
               <ListingCard
                 key={item.id}
                 listing={item}

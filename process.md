@@ -164,3 +164,14 @@
 - **Date/Time:** 2026-12-16 02:21 (+01:00)
 - **Root Cause:** Local Git config defaulted to `teestartaiwo121@gmail.com` (`Babajide-James`), causing Vercel's Git integration to block automatic deployments under `James-D-Coder`'s project (`babajide-james is not a member of this team`).
 - **Fix Applied:** Configured repo-local `git config user.name "James-D-Coder"` and `git config user.email "teepeff121@gmail.com"` so commits map cleanly to the `James-D-Coder` Vercel & GitHub account.
+
+---
+
+## Entry 16 — Upgraded Visual Experience With Real Property Photography & Editorial Emerald Hero
+- **Date/Time:** 2026-12-16 02:28 (+01:00)
+- **User Critique Addressed:** The overly flat white header and identical triangle-house SVG clipart looked sterile and dead on arrival; additionally, the offline banner contradicted live `Gemini Live` connectivity.
+- **Improvements Applied:**
+  - **Photorealistic Local Assets (`frontend/public/images/listings/` & `seed_listings.py`):** Generated and optimized 5 distinct Nigerian property and surveyed-land photographs (`calabar-fixer.jpg`, `akpabuyo-land.jpg`, `ikorodu-flat.jpg`, `epe-land.jpg`, `marian-flat.jpg`), mapped cleanly in `api.ts` so both new and legacy sample paths render crisp photography via Vercel CDN.
+  - **Compact Editorial Emerald Hero + Frosted Trust Card (`page.tsx`):** Restored brand warmth with a deep emerald-to-forest hero (`#042b20` → `#0b4f3a`), warm amber search CTA, frosted-glass Trust Guarantee panel, and an overlapping single-row 4-metric bar (`-mt-7`).
+  - **Airbnb-Style Property Cards (`ListingCard.tsx`):** Added real photography, subtle gradient scrims, interactive `localStorage` bookmark hearts (`Saved` filter), and tailored bedroom/sqm + flood specs.
+  - **Online State Sync (`PwaRegister.tsx`, `api.ts`, `sw.js`):** Dispatched `zeroagent:network-ok` on successful API responses to clear false offline banners and bumped service worker caches to `v3`.
